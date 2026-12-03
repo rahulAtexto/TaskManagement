@@ -1,0 +1,16 @@
+1)Validation
+-Client name cannot be one character 
+-Client address , number, pin code, city, state, country
+-Permission Task Management
+-Login session ends after 15min will go to login page
+
+2)Login Page UI
+
+3)Pop Up
+
+4)If the error is shown the error should be shown in front 
+
+5)The button should not be come unless and until all fields are correct
+
+6)Tick in front of the field if it is correct
+

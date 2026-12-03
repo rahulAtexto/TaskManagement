@@ -1,0 +1,414 @@
+// import React, { useState, useEffect } from "react";
+// import axios from "axios";
+// import { useNavigate } from "react-router-dom";
+
+// const EngineerDashboard = () => {
+//   const [tasks, setTasks] = useState([]);
+//   const [loading, setLoading] = useState(true);
+//   const [error, setError] = useState("");
+//   const [showCompleted, setShowCompleted] = useState(false);
+
+//   const navigate = useNavigate();
+
+//   const fetchMyTasks = async () => {
+//     try {
+//       const token = localStorage.getItem("token");
+//       const res = await axios.get("http://localhost:8000/api/my-tasks", {
+//         headers: { Authorization: `Bearer ${token}` }
+//       });
+//       setTasks(res.data);
+//     } catch (err) {
+//       console.error(err);
+//       setError("Failed to load your tasks");
+//     } finally {
+//       setLoading(false);
+//     }
+//   };
+
+//   useEffect(() => {
+//     fetchMyTasks();
+//   }, []);
+
+//   // Filter tasks based on showCompleted toggle
+//   const filteredTasks = tasks.filter(task => 
+//     showCompleted ? task.is_completed : !task.is_completed
+//   );
+
+//   if (loading) return <div className="min-h-screen bg-gray-50 flex items-center justify-center">Loading your tasks...</div>;
+//   if (error) return <div className="min-h-screen bg-gray-50 p-8 text-red-600">{error}</div>;
+
+//   return (
+//  <div className="min-h-screen p-6 relative z-10 space-y-6">
+//       <div className="max-w-6xl mx-auto">
+
+//         {/* Header */}
+//         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-8 gap-4">
+//           <div>
+//             <h1 className="text-3xl font-semibold text-gray-900">My Assigned Tasks</h1>
+//             <p className="text-gray-500 mt-1">
+//               {showCompleted ? "Completed Projects" : "Active Projects"}
+//             </p>
+//           </div>
+
+//           <div className="flex gap-3">
+//             <button
+//               onClick={() => setShowCompleted(false)}
+//               className={`px-5 py-2 rounded-2xl text-sm font-medium transition-all ${
+//                 !showCompleted 
+//                   ? "bg-blue-600 text-white shadow-sm" 
+//                   : "bg-white border border-gray-300 text-gray-700 hover:bg-gray-50"
+//               }`}
+//             >
+//               Active Tasks
+//             </button>
+//             <button
+//               onClick={() => setShowCompleted(true)}
+//               className={`px-5 py-2 rounded-2xl text-sm font-medium transition-all ${
+//                 showCompleted 
+//                   ? "bg-emerald-600 text-white shadow-sm" 
+//                   : "bg-white border border-gray-300 text-gray-700 hover:bg-gray-50"
+//               }`}
+//             >
+//               Completed Tasks
+//             </button>
+
+//             <button
+//               onClick={fetchMyTasks}
+//               className="px-5 py-2 bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 rounded-2xl text-sm font-medium transition-all"
+//             >
+//               Refresh
+//             </button>
+//           </div>
+//         </div>
+
+//         {filteredTasks.length === 0 ? (
+//           <div className="bg-white rounded-3xl shadow-sm border border-gray-100 p-12 text-center">
+//             <p className="text-gray-500 text-lg">
+//               {showCompleted 
+//                 ? "No completed tasks yet." 
+//                 : "No active tasks assigned to you at the moment."}
+//             </p>
+//           </div>
+//         ) : (
+//           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+//             {filteredTasks.map((task) => (
+//               <div
+//                 key={task.id}
+//                 className="bg-white border border-gray-200 rounded-3xl shadow-sm p-6 hover:shadow-md transition-all duration-200"
+//               >
+//                 <div className="flex justify-between items-start mb-4">
+//                   <h3 className="font-semibold text-xl text-gray-900">{task.project_id}</h3>
+                  
+//                   <span
+//                     className={`px-4 py-1 text-xs font-medium rounded-full ${
+//                       task.is_completed
+//                         ? "bg-emerald-100 text-emerald-700"
+//                         : "bg-amber-100 text-amber-700"
+//                     }`}
+//                   >
+//                     {task.is_completed ? "Completed" : "In Progress"}
+//                   </span>
+//                 </div>
+
+//                 <div className="space-y-3 text-sm">
+//                   <div>
+//                     <p className="text-gray-500">Rate</p>
+//                     <p className="font-medium text-gray-900">₹{task.test_rate}</p>
+//                   </div>
+//                   <div>
+//                     <p className="text-gray-500">Return Mode</p>
+//                     <p className="font-medium text-gray-800">{task.return_mode}</p>
+//                   </div>
+//                 </div>
+
+//                 <div className="mt-8">
+//                   <button
+//                     onClick={() => {
+//   if (task.is_completed) {
+//     navigate(`/completed-task/${task.id}`);
+//   } else {
+//     navigate(`/perform-task/${task.id}`);
+//   }
+// }}
+//                   >
+//                     {task.is_completed ? "View Details" : "Start / Continue Task"}
+//                   </button>
+//                 </div>
+//               </div>
+//             ))}
+//           </div>
+//         )}
+//       </div>
+//     </div>
+//   );
+// };
+
+// export default EngineerDashboard;
+import React, { useState, useEffect, useMemo } from "react";
+import axios from "axios";
+import { useNavigate } from "react-router-dom";
+import TopBar from "../components/TopBar";
+
+const EngineerDashboard = () => {
+  const [tasks, setTasks] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [showCompleted, setShowCompleted] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const navigate = useNavigate();
+  const API = "/api";
+
+  const fetchMyTasks = async () => {
+    try {
+      setRefreshing(true);
+      const token = localStorage.getItem("token");
+      const res = await axios.get(`${API}/my-tasks`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      setTasks(res.data || []);
+    } catch (err) {
+      console.error(err);
+      setError("Failed to load your tasks");
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchMyTasks();
+  }, []);
+
+  // ==================== IMPROVED COMPLETION LOGIC ====================
+  const processedTasks = useMemo(() => {
+    return tasks.map(task => {
+      // Strong completion check: either backend says completed OR all subtasks done
+      const isCompleted = task.is_completed === true || 
+                         (task.is_in_progress === false && task.end_time);
+      
+      return { ...task, isCompleted };
+    });
+  }, [tasks]);
+
+  // ==================== STATS ====================
+  const totalTasks = processedTasks.length;
+  const completedTasks = processedTasks.filter(t => t.isCompleted).length;
+  const activeTasks = totalTasks - completedTasks;
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const delayedTasks = processedTasks.filter(task => {
+    if (task.isCompleted) return false;
+    const deadline = task.deadline || task.due_date || task.end_date;
+    if (!deadline) return false;
+    const dueDate = new Date(deadline);
+    dueDate.setHours(0, 0, 0, 0);
+    return dueDate < today;
+  }).length;
+
+  // Filtered tasks based on toggle
+  const filteredTasks = useMemo(() => {
+    return processedTasks.filter(task => 
+      showCompleted ? task.isCompleted : !task.isCompleted
+    );
+  }, [processedTasks, showCompleted]);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="text-lg text-gray-600">Loading your tasks...</div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="min-h-screen p-8 text-red-600 flex items-center justify-center">
+        {error}
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen p-6 relative z-10 space-y-6">
+      {/* TopBar */}
+      <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
+        <TopBar />
+      </div>
+
+      <div className="max-w-7xl mx-auto space-y-8">
+        {/* Header */}
+   
+
+        {/* KPI Cards */}
+        <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm">
+          <div className="flex justify-between items-center mb-6">
+            <div>
+              <h2 className="text-lg font-semibold text-gray-800">Your Performance</h2>
+              <p className="text-sm text-gray-500">Task overview • This period</p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            <div className="bg-gradient-to-br from-blue-50 to-white border border-blue-100 rounded-2xl p-6 hover:border-blue-200 transition-all">
+              <div className="flex items-start justify-between">
+                <div>
+                  <p className="text-sm font-medium text-gray-500">Total Tasks</p>
+                  <h2 className="text-4xl font-semibold text-gray-900 mt-3">{totalTasks}</h2>
+                </div>
+                <div className="w-3 h-12 rounded-full bg-blue-500"></div>
+              </div>
+            </div>
+
+            <div className="bg-gradient-to-br from-amber-50 to-white border border-amber-100 rounded-2xl p-6 hover:border-amber-200 transition-all">
+              <div className="flex items-start justify-between">
+                <div>
+                  <p className="text-sm font-medium text-gray-500">Active Tasks</p>
+                  <h2 className="text-4xl font-semibold text-amber-600 mt-3">{activeTasks}</h2>
+                </div>
+                <div className="w-3 h-12 rounded-full bg-amber-500"></div>
+              </div>
+            </div>
+
+            <div 
+              className="bg-gradient-to-br from-red-50 to-white border border-red-100 rounded-2xl p-6 hover:border-red-200 transition-all cursor-pointer"
+              onClick={() => setShowCompleted(false)}
+            >
+              <div className="flex items-start justify-between">
+                <div>
+                  <p className="text-sm font-medium text-gray-500">Delayed Tasks</p>
+                  <h2 className={`text-4xl font-semibold mt-3 ${delayedTasks > 0 ? "text-red-600 animate-pulse" : "text-gray-400"}`}>
+                    {delayedTasks}
+                  </h2>
+                </div>
+                <div className="w-3 h-12 rounded-full bg-red-500"></div>
+              </div>
+            </div>
+
+            <div className="bg-gradient-to-br from-emerald-50 to-white border border-emerald-100 rounded-2xl p-6 hover:border-emerald-200 transition-all">
+              <div className="flex items-start justify-between">
+                <div>
+                  <p className="text-sm font-medium text-gray-500">Completed</p>
+                  <h2 className="text-4xl font-semibold text-emerald-600 mt-3">{completedTasks}</h2>
+                </div>
+                <div className="w-3 h-12 rounded-full bg-emerald-500"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Quick Actions */}
+        <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm">
+          <h2 className="font-semibold text-lg mb-4 text-gray-800">Quick Actions</h2>
+          <div className="flex flex-wrap gap-4">
+            <button
+              onClick={() => setShowCompleted(false)}
+              className="bg-white border border-gray-300 text-gray-700 px-6 py-3 rounded-2xl hover:bg-gray-50 font-medium transition-all"
+            >
+              View Active Tasks
+            </button>
+            <button
+              onClick={() => setShowCompleted(true)}
+              className="bg-white border border-gray-300 text-gray-700 px-6 py-3 rounded-2xl hover:bg-gray-50 font-medium transition-all"
+            >
+              View Completed Tasks
+            </button>
+          </div>
+        </div>
+
+        {/* Tasks Section */}
+        <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm">
+          <div className="flex justify-between items-center mb-6">
+            <div>
+              <h2 className="text-xl font-semibold text-gray-900">
+                {showCompleted ? "Completed Tasks" : "Active Tasks"}
+              </h2>
+              <p className="text-sm text-gray-500">
+                {filteredTasks.length} task{filteredTasks.length !== 1 ? "s" : ""}
+              </p>
+            </div>
+          </div>
+
+          {filteredTasks.length === 0 ? (
+            <div className="bg-gray-50 rounded-2xl p-16 text-center">
+              <div className="mx-auto w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mb-4 text-3xl">
+                📋
+              </div>
+              <p className="text-gray-500 text-lg">
+                {showCompleted 
+                  ? "No completed tasks yet." 
+                  : "No active tasks assigned to you at the moment."}
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {filteredTasks.map((task) => (
+                <div
+                  key={task.id}
+                  className="bg-white border border-gray-100 rounded-3xl shadow-sm hover:shadow-xl transition-all duration-300 overflow-hidden"
+                >
+                  <div className="p-6">
+                    <div className="flex justify-between items-start mb-5">
+                      <div>
+                        <h3 className="font-semibold text-2xl text-gray-900">#{task.project_id}</h3>
+                        <p className="text-sm text-gray-500 mt-1 line-clamp-1">
+                          {task.project_name || "Project Task"}
+                        </p>
+                      </div>
+
+                      <span
+                        className={`px-4 py-1 text-xs font-semibold rounded-2xl ${
+                          task.isCompleted
+                            ? "bg-emerald-100 text-emerald-700"
+                            : delayedTasks > 0 && !task.isCompleted
+                            ? "bg-red-100 text-red-700"
+                            : "bg-amber-100 text-amber-700"
+                        }`}
+                      >
+                        {task.isCompleted ? "Completed" : "In Progress"}
+                      </span>
+                    </div>
+
+                    <div className="space-y-4 text-sm">
+                      <div className="flex justify-between">
+                        <span className="text-gray-500">Rate</span>
+                        <span className="font-semibold text-gray-900">₹{task.test_rate || 0}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-gray-500">Return Mode</span>
+                        <span className="font-medium text-gray-800">{task.return_mode || "—"}</span>
+                      </div>
+                      {task.deadline && (
+                        <div className="flex justify-between">
+                          <span className="text-gray-500">Deadline</span>
+                          <span className="font-medium text-gray-800">
+                            {new Date(task.deadline).toLocaleDateString('en-IN')}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {!task.isCompleted && (
+                    <div className="border-t border-gray-100 bg-gray-50 px-6 py-5 flex justify-end">
+                      <button
+                        onClick={() => navigate(`/perform-task/${task.id}`)}
+                        className="px-8 py-3.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-2xl transition-all active:scale-95"
+                      >
+                        Continue Task →
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default EngineerDashboard;

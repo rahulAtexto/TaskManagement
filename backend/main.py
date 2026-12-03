@@ -1,0 +1,66 @@
+
+import os
+
+import os
+
+from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+import models
+from database import engine
+from routes import user_routes
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from slowapi.errors import RateLimitExceeded
+from slowapi import Limiter
+from slowapi.util import get_remote_address
+
+from routes import user_routes
+models.Base.metadata.create_all(bind=engine)
+
+app = FastAPI()
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+# Go one level up from Backend_folder
+PARENT_DIR = os.path.dirname(BASE_DIR)
+
+UPLOAD_DIR = os.path.join(PARENT_DIR, "Documents")
+
+# Ensure the directory exists
+os.makedirs(UPLOAD_DIR, exist_ok=True)
+
+print(f" Documents folder mounted from: {UPLOAD_DIR}")
+
+# Mount the folder so files can be accessed via /Documents/filename
+app.mount("/Documents", StaticFiles(directory=UPLOAD_DIR), name="documents")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+    "http://trackmanagement.texto-qa.in",
+    "https://trackmanagement.texto-qa.in"
+],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+@app.exception_handler(RateLimitExceeded)
+async def rate_limit_exceeded_handler(request: Request, exc: RateLimitExceeded):
+    return JSONResponse(
+        status_code=429,
+        content={"detail": "Too many requests. Try again later."}
+    )
+
+# ── Catch-all for unexpected errors (hide stack traces) ──
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    # Optional: log the real error here for debugging (never show to user)
+    # import logging
+    # logging.error(f"Unhandled exception: {exc}", exc_info=True)
+    
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error. Please try again later."}
+    )
+app.include_router(user_routes.router)
+
+

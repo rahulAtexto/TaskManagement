@@ -1,0 +1,3186 @@
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, status, Request
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi.responses import JSONResponse
+from schemas import StartSubtask, EndSubtask
+from sqlalchemy import func   
+from passlib.context import CryptContext
+from jose import JWTError, jwt
+from jose.exceptions import ExpiredSignatureError
+from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
+from datetime import date, datetime, timedelta, timezone
+from typing import List, Annotated, Optional
+from fastapi import Form, File, UploadFile
+import shutil
+import os
+from datetime import date
+from slowapi import Limiter
+from slowapi.util import get_remote_address
+from streamlit import json
+import json
+import models
+import schemas
+from database import SessionLocal
+import os
+import traceback
+from dotenv import load_dotenv
+
+load_dotenv()
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+UPLOAD_DIR = os.path.abspath(
+    os.path.join(BASE_DIR, "..", "..", "Documents")
+)
+
+# ✅ create folder
+os.makedirs(UPLOAD_DIR, exist_ok=True)
+# ────────────────────────────────────────────────
+# CONFIG
+# ────────────────────────────────────────────────
+router = APIRouter(prefix="/api", tags=["Core"])
+
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+SECRET_KEY = os.getenv("SECRET_KEY")
+ALGORITHM = "HS256"
+ACCESS_TOKEN_EXPIRE_MINUTES = 30
+
+security = HTTPBearer()
+limiter = Limiter(key_func=get_remote_address)
+
+# ────────────────────────────────────────────────
+# DEPENDENCIES
+# ────────────────────────────────────────────────
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def create_access_token(data: dict) -> str:
+    to_encode = data.copy()
+    expire = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    to_encode.update({"exp": expire})
+    return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+
+
+
+def get_current_user(
+    credentials: Annotated[HTTPAuthorizationCredentials, Depends(security)],
+    db: Session = Depends(get_db)
+):
+    token = credentials.credentials
+
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        username: str | None = payload.get("sub")
+        role: str | None = payload.get("role")
+
+        if username is None or role is None:
+            raise HTTPException(status_code=401, detail="Invalid token")
+
+    except ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token has expired")
+    except JWTError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+    if role in ["user", "engineer"]:
+        user = db.query(models.User).filter(
+            models.User.user_id == username
+        ).first()
+        if user:
+            return user
+
+    elif role == "client":
+        client = db.query(models.Client).filter(
+            models.Client.username == username
+        ).first()
+        if client:
+            return client
+
+    raise HTTPException(status_code=401, detail="User not found")
+def check_user_id_username_conflict(
+    db: Session,
+    identifier: str,
+    exclude_user_id: int | None = None,
+    exclude_client_id: int | None = None
+):
+    if db.query(models.User).filter(
+        models.User.user_id == identifier,
+        models.User.id != exclude_user_id if exclude_user_id else True
+    ).first():
+        raise HTTPException(400, "This user ID is already taken")
+
+    if db.query(models.Client).filter(
+        models.Client.username == identifier,
+        models.Client.client_id != exclude_client_id if exclude_client_id else True
+    ).first():
+        raise HTTPException(400, "This username is already taken")
+
+
+
+def require_permission(permission_code: str):
+    def dependency(
+        current_user = Depends(get_current_user),
+        db: Session = Depends(get_db)
+    ):
+
+        # ✅ BLOCK CLIENTS
+        if not hasattr(current_user, "user_id"):
+            raise HTTPException(
+                status_code=403,
+                detail="Clients are not allowed to perform this action"
+            )
+
+        has_perm = db.query(models.UserPermission).filter(
+            models.UserPermission.user_id == current_user.user_id,
+            models.UserPermission.permission_code == permission_code
+        ).first() is not None
+
+        if not has_perm:
+            raise HTTPException(
+                status_code=403,
+                detail=f"Permission denied: {permission_code} required"
+            )
+
+        return current_user
+
+    return dependency
+
+@router.post("/login", response_model=schemas.Token)
+@limiter.limit("10/minute")
+def login(
+    request: Request,
+    login_data: schemas.LoginSchemaNoRole,
+    db: Session = Depends(get_db)
+):
+    identifier = login_data.user_id
+
+    # Check Engineers & Admins (both in User table)
+    user = db.query(models.User).filter(
+        models.User.user_id == identifier
+    ).first()
+
+    if user and pwd_context.verify(login_data.password, user.password):
+        role = "engineer" if user.user_type == "engineer" else "user"
+        token = create_access_token({"sub": identifier, "role": role})
+        return {
+            "access_token": token,
+            "token_type": "bearer",
+            "role": role
+        }
+
+    # Check Client
+    client = db.query(models.Client).filter(
+        models.Client.username == identifier
+    ).first()
+
+    if client and pwd_context.verify(login_data.password, client.password):
+        token = create_access_token({"sub": identifier, "role": "client"})
+        return {
+            "access_token": token,
+            "token_type": "bearer",
+            "role": "client"
+        }
+
+    raise HTTPException(status_code=401, detail="Invalid credentials")
+
+@router.get("/me")
+def get_current_user_info(current_user = Depends(get_current_user), db: Session = Depends(get_db)):
+    
+    # === CLIENT ===
+    if hasattr(current_user, "client_id") and current_user.client_id is not None:
+        return {
+            "id": current_user.client_id,
+            "username": current_user.username,
+            "name": current_user.client_name or current_user.username,
+            "role": "client",
+            "client_id": current_user.client_id,
+            "type": "client"
+        }
+
+    # === ENGINEER or ADMIN (both are in User table) ===
+    if hasattr(current_user, "user_id"):
+        # Determine role based on user_type
+        user_type = getattr(current_user, "user_type", "user").lower()
+        role = "engineer" if user_type == "engineer" else "user"
+
+        permissions = []
+        if role == "user":  # Only regular users/admins have permissions
+            permissions = [
+                p.permission_code
+                for p in db.query(models.UserPermission)
+                .filter(models.UserPermission.user_id == current_user.user_id)
+                .all()
+            ]
+
+        return {
+            "id": current_user.id,
+            "user_id": current_user.user_id,
+            "name": current_user.name,
+            "email": getattr(current_user, "email", None),
+            "mobile_number": getattr(current_user, "mobile_number", None),
+            "user_type": current_user.user_type,
+            "role": role,
+            "type": role,
+            "ft_test_rate_per_day": getattr(current_user, "ft_test_rate_per_day", None),
+            "retest_rate_per_day": getattr(current_user, "retest_rate_per_day", None),
+            "is_active": getattr(current_user, "is_active", True),
+            "permissions": permissions,
+        }
+
+    # Fallback - should not reach here
+    raise HTTPException(status_code=500, detail="Unknown user type")
+# ────────────────────────────────────────────────
+# USERS
+# ────────────────────────────────────────────────
+@router.post("/users", response_model=schemas.UserOut, status_code=201)
+def create_user(
+    user: schemas.UserCreate,
+    db: Session = Depends(get_db),
+    _current: models.User = Depends(require_permission("user_add"))
+):
+    check_user_id_username_conflict(db, user.user_id)
+
+    if user.email and db.query(models.User).filter(models.User.email == user.email).first():
+        raise HTTPException(400, "Email already exists")
+
+    if user.mobile_number and db.query(models.User).filter(models.User.mobile_number == user.mobile_number).first():
+        raise HTTPException(400, "Mobile number already exists")
+
+    new_user = models.User(
+        name=user.name,
+        user_id=user.user_id,
+        password=pwd_context.hash(user.password),
+        email=user.email,
+        mobile_number=user.mobile_number,
+        user_type=user.user_type,
+        ft_test_rate_per_day=user.ft_test_rate_per_day or 0,
+        retest_rate_per_day=user.retest_rate_per_day or 0,
+        is_active=user.is_active,
+    )
+    db.add(new_user)
+    db.commit()
+    db.refresh(new_user)
+
+    for perm_code in user.permissions or []:
+        db.add(models.UserPermission(user_id=new_user.user_id, permission_code=perm_code))
+
+    db.commit()
+    db.refresh(new_user)
+
+    return new_user
+
+
+@router.get("/users", response_model=List[schemas.UserOut])
+def get_users(
+    db: Session = Depends(get_db),
+    _current: models.User = Depends(get_current_user)
+):
+    return db.query(models.User).filter(models.User.deleted == False).all()
+
+
+@router.put("/users/{user_id}", response_model=schemas.UserOut)
+def update_user(
+    user_id: int,
+    user: schemas.UserUpdate,
+    db: Session = Depends(get_db),
+    _current: models.User = Depends(require_permission("user_edit"))
+):
+    db_user = db.query(models.User).filter(
+        models.User.id == user_id,
+        models.User.deleted == False
+    ).first()
+    if not db_user:
+        raise HTTPException(404, "User not found")
+
+    check_user_id_username_conflict(db, user.user_id, exclude_user_id=user_id)
+
+    for field, value in user.model_dump(exclude_unset=True).items():
+        if field == "permissions":
+            db.query(models.UserPermission).filter(
+                models.UserPermission.user_id == db_user.user_id
+            ).delete()
+            for perm in value or []:
+                db.add(models.UserPermission(user_id=db_user.user_id, permission_code=perm))
+        else:
+            setattr(db_user, field, value)
+
+    db_user.edited = True
+    db_user.edit_count = (db_user.edit_count or 0) + 1
+
+    db.commit()
+    db.refresh(db_user)
+    return db_user
+
+
+@router.delete("/users/{user_id}", response_model=dict)
+def soft_delete_user(
+    user_id: int,
+    db: Session = Depends(get_db),
+    _current: models.User = Depends(require_permission("user_delete"))
+):
+    user = db.query(models.User).filter(models.User.id == user_id).first()
+    if not user:
+        raise HTTPException(404, "User not found")
+    user.deleted = True
+    db.commit()
+    return {"message": "User soft-deleted successfully"}
+
+
+# ────────────────────────────────────────────────
+# CLIENTS
+# ────────────────────────────────────────────────
+@router.post("/clients", response_model=schemas.ClientOut, status_code=201)
+def create_client(
+    client: schemas.ClientCreate,
+    db: Session = Depends(get_db),
+    _current: models.User = Depends(require_permission("client_add"))
+):
+    check_user_id_username_conflict(db, client.username)
+
+    last = db.query(models.Client).order_by(models.Client.client_id.desc()).first()
+    next_num = int(last.client_code.replace("CL", "")) + 1 if last else 1
+    new_code = f"CL{next_num:04d}"
+
+    new_client = models.Client(
+        client_code=new_code,
+        client_name=client.client_name,
+        username=client.username,
+        password=pwd_context.hash(client.password),
+        address=client.address,
+        pincode=client.pincode,
+        city=client.city,
+        state=client.state,
+        country=client.country
+    )
+    db.add(new_client)
+    db.flush()  # get client_id
+
+    for contact in client.contacts or []:
+        if contact.person_name and contact.person_name.strip():
+            db.add(models.ClientContactPerson(
+                client_id=new_client.client_id,
+                person_name=contact.person_name,
+                mobile_no=contact.mobile_no,
+                email_id=contact.email_id
+            ))
+
+    try:
+        db.commit()
+        db.refresh(new_client)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(400, "Duplicate value detected (likely username)")
+
+    return new_client
+
+
+@router.get("/clients", response_model=List[schemas.ClientOut])
+def get_clients(
+    db: Session = Depends(get_db),
+    _current: models.User = Depends(get_current_user)
+):
+    return db.query(models.Client).filter(models.Client.deleted == False)\
+           .order_by(models.Client.client_id.desc()).all()
+
+
+@router.put("/clients/{client_id}", response_model=schemas.ClientOut)
+def update_client(
+    client_id: int,
+    client: schemas.ClientUpdate,
+    db: Session = Depends(get_db),
+    _current: models.User = Depends(require_permission("client_edit"))
+):
+    db_client = db.query(models.Client).filter(
+        models.Client.client_id == client_id,
+        models.Client.deleted == False
+    ).first()
+    if not db_client:
+        raise HTTPException(404, "Client not found")
+
+    check_user_id_username_conflict(db, client.username, exclude_client_id=client_id)
+
+    update_data = client.model_dump(exclude_unset=True)
+    if "password" in update_data:
+        update_data["password"] = pwd_context.hash(update_data["password"])
+
+    for key, value in update_data.items():
+        setattr(db_client, key, value)
+
+    db_client.edited = True
+    db_client.edit_count = (db_client.edit_count or 0) + 1
+
+    db.commit()
+    db.refresh(db_client)
+    return db_client
+
+
+@router.delete("/clients/{client_id}", response_model=dict)
+def soft_delete_client(
+    client_id: int,
+    db: Session = Depends(get_db),
+    _current: models.User = Depends(require_permission("client_delete"))
+):
+    client = db.query(models.Client).filter(models.Client.client_id == client_id).first()
+    if not client:
+        raise HTTPException(404, "Client not found")
+    client.deleted = True
+    db.commit()
+    return {"message": "Client soft-deleted successfully"}
+
+
+
+
+
+
+
+# @router.post("/projects", status_code=201)
+# def create_project(
+#     project_id: str = Form(...),
+#     project_type: str = Form(...),
+
+#     project_date: date = Form(None),
+#     start_date: date = Form(None),
+#     deadline: date = Form(None),
+
+#     pickup_type: str = Form(...),
+#     contact_person: str = Form(...),
+#     phone: str = Form(...),
+#     address: str = Form(None),
+
+#     country: str = Form(None),
+#     state: str = Form(None),
+#     city: str = Form(None),
+
+#     description: str = Form(None),              # Editor.js JSON
+#     attachments: UploadFile = File(None),       # File upload
+
+#     db: Session = Depends(get_db),
+#     current_user = Depends(get_current_user)
+# ):
+#     try:
+#         # =========================
+#         # 📦 PREPARE DATA
+#         # =========================
+#         project_dict = {
+#             "project_id": project_id,
+#             "project_type": project_type,
+#             "project_date": project_date,
+#             "start_date": start_date,
+#             "deadline": deadline,
+#             "pickup_type": pickup_type,
+#             "contact_person": contact_person,
+#             "phone": phone,
+#             "address": address,
+#             "country": country,
+#             "state": state,
+#             "city": city,
+#             "description": description,
+#         }
+
+#         # =========================
+#         # 👤 CLIENT VALIDATION
+#         # =========================
+#         if hasattr(current_user, "client_id") and current_user.client_id:
+#             project_dict["client_id"] = current_user.client_id
+#         else:
+#             raise HTTPException(status_code=403, detail="Client login required")
+
+#         # =========================
+#         # 📅 CALCULATE DAYS
+#         # =========================
+#         if start_date and deadline:
+#             delta = deadline - start_date
+#             project_dict["no_of_days"] = max(delta.days + 1, 1)
+#         else:
+#             project_dict["no_of_days"] = 1
+
+#         # =========================
+#         # 📂 FILE UPLOAD HANDLING
+#         # =========================
+#         file_path = None
+
+#         if attachments:
+#             filename = f"{uuid.uuid4()}_{attachments.filename}"
+#             file_path = os.path.join(UPLOAD_DIR, filename)
+#             print("Saving file to:", file_path)
+#             contents = attachments.file.read()
+#             with open(file_path, "wb") as f:
+#                 f.write(contents)
+
+#         # =========================
+#         # 💾 SAVE TO DATABASE
+#         # =========================
+#         project = models.Project(**project_dict)
+
+#         db.add(project)
+#         db.commit()
+#         db.refresh(project)
+
+#         return {
+#             "message": "Project created successfully",
+#             "data": project
+#         }
+
+#     except Exception as e:
+#         db.rollback()
+#         print("ERROR:", str(e))
+#         traceback.print_exc()   # 🔥 THIS IS KEY
+#     raise HTTPException(
+#         status_code=400,
+#         detail=f"Project creation failed: {str(e)}"
+#     )
+import os
+import uuid
+from datetime import date
+from typing import List, Optional
+import traceback
+
+from fastapi import APIRouter, Depends, Form, File, UploadFile, HTTPException
+from sqlalchemy.orm import Session
+
+# ... other imports (models, get_db, get_current_user, UPLOAD_DIR, etc.)
+
+@router.post("/projects", status_code=201)
+async def create_project(
+    project_id: str = Form(...),
+    project_type: str = Form(...),
+    service: str = Form(...),
+    other_description: Optional[str] = Form(None),
+
+    project_date: Optional[date] = Form(None),
+    start_date: Optional[date] = Form(None),
+    deadline: Optional[date] = Form(None),
+
+    pickup_type: str = Form(...),
+    contact_person: str = Form(...),
+    phone: str = Form(...),
+    address: Optional[str] = Form(None),
+
+    country: Optional[str] = Form(None),
+    state: Optional[str] = Form(None),
+    city: Optional[str] = Form(None),
+
+    description: Optional[str] = Form(None),
+    attachments: List[UploadFile] = File([]),
+
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    try:
+        project_dict = {
+            "project_id": project_id.strip(),
+            "project_type": project_type,
+            "service": service,                    # This must be unique
+            "other_description": other_description,
+            "project_date": project_date,
+            "start_date": start_date,
+            "deadline": deadline,
+            "pickup_type": pickup_type,
+            "contact_person": contact_person,
+            "phone": phone,
+            "address": address,
+            "country": country,
+            "state": state,
+            "city": city,
+            "description": description,
+        }
+
+        if hasattr(current_user, "client_id") and current_user.client_id:
+            project_dict["client_id"] = current_user.client_id
+        else:
+            raise HTTPException(status_code=403, detail="Client login required")
+
+        # Calculate no_of_days
+        if start_date and deadline:
+            delta = deadline - start_date
+            project_dict["no_of_days"] = max(delta.days + 1, 1)
+        else:
+            project_dict["no_of_days"] = 1
+
+        # Handle multiple file uploads
+        saved_paths = []
+        if attachments:
+            os.makedirs(UPLOAD_DIR, exist_ok=True)
+            for file in attachments:
+                if file.filename:
+                    filename = f"{uuid.uuid4()}_{file.filename}"
+                    file_path = os.path.join(UPLOAD_DIR, filename)
+                    contents = await file.read()
+                    with open(file_path, "wb") as f:
+                        f.write(contents)
+                    saved_paths.append(file_path)
+
+        if saved_paths:
+            project_dict["attachments"] = ",".join(saved_paths)
+
+        # Create project
+        project = models.Project(**project_dict)
+        db.add(project)
+        db.commit()
+        db.refresh(project)
+
+        return {
+            "message": "Project created successfully",
+            "data": {
+                "id": project.id,
+                "service": project.service,
+                "project_id": project.project_id,
+                "project_type": project.project_type
+            }
+        }
+
+    except IntegrityError as e:
+        db.rollback()
+        if "unique" in str(e).lower() and "service" in str(e).lower():
+            raise HTTPException(status_code=400, detail="Service number already exists. Please try again.")
+        raise HTTPException(status_code=400, detail="Project ID or Service number already exists.")
+    
+    except Exception as e:
+        db.rollback()
+        print("ERROR:", str(e))
+        traceback.print_exc()
+        raise HTTPException(status_code=400, detail=f"Project creation failed: {str(e)}")
+@router.get("/client-projects")
+def get_client_projects(
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    if not current_user:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+    # Check if it's a client
+    if not hasattr(current_user, "client_id") or current_user.client_id is None:
+        raise HTTPException(status_code=403, detail="Only clients can view projects")
+
+    projects = db.query(models.Project)\
+        .filter(models.Project.client_id == current_user.client_id)\
+        .order_by(models.Project.id.desc()).all()
+
+    return projects
+
+
+
+# ────────────────────────────────────────────────
+# TASK ASSIGNMENT
+# ────────────────────────────────────────────────
+# @router.post("/tasks/assign", response_model=schemas.TaskAssignmentOut, status_code=201)
+# def assign_task(
+#     data: schemas.TaskAssignmentCreate,
+#     db: Session = Depends(get_db),
+#     _current: models.User = Depends(require_permission("task_assign"))
+# ):
+#     engineer = db.query(models.User).filter(
+#         models.User.id == data.engineer_id,
+#         models.User.user_type == "engineer",
+#         models.User.is_active == True
+#     ).first()
+#     if not engineer:
+#         raise HTTPException(400, "Invalid or inactive engineer")
+
+#     if db.query(models.TaskAssignment).filter(models.TaskAssignment.project_id == data.project_id).first():
+#         raise HTTPException(400, "Project is already assigned to an engineer")
+
+#     assignment = models.TaskAssignment(**data.model_dump())
+#     db.add(assignment)
+#     db.commit()
+#     db.refresh(assignment)
+#     return assignment
+
+
+# @router.get("/tasks", response_model=List[schemas.TaskAssignmentOut])
+# def get_assigned_tasks(
+#     db: Session = Depends(get_db),
+#     _current: models.User = Depends(get_current_user)
+# ):
+#     return db.query(models.TaskAssignment).all()
+
+
+# @router.get("/tasks/{task_id}", response_model=schemas.TaskAssignmentOut)
+# def get_assigned_task(
+#     task_id: int,
+#     db: Session = Depends(get_db),
+#     _current: models.User = Depends(get_current_user)
+# ):
+#     task = db.query(models.TaskAssignment).filter(models.TaskAssignment.id == task_id).first()
+#     if not task:
+#         raise HTTPException(404, "Task not found")
+#     return task
+
+
+# @router.get("/projects/{project_id}/assignment-status")
+# def check_project_assigned(
+#     project_id: str,
+#     db: Session = Depends(get_db),
+#     _current: models.User = Depends(get_current_user)
+# ):
+#     is_assigned = db.query(models.TaskAssignment).filter(
+#         models.TaskAssignment.project_id == project_id
+#     ).first() is not None
+#     return {"project_id": project_id, "is_assigned": is_assigned}
+
+# ────────────────────────────────────────────────
+# TASK ASSIGNMENT- 6/5/26
+# ────────────────────────────────────────────────
+# @router.post("/assign", status_code=201)
+# def assign_task(
+#     data: schemas.TaskAssignmentCreate,
+#     db: Session = Depends(get_db),
+#     current_user = Depends(require_permission("task_assign"))
+# ):
+#     # Validate engineer
+#     engineer = db.query(models.User).filter(
+#         models.User.id == data.engineer_id,
+#         models.User.user_type == "engineer",
+#         models.User.is_active == True
+#     ).first()
+
+#     if not engineer:
+#         raise HTTPException(status_code=400, detail="Invalid or inactive engineer")
+
+#     # Check if project already assigned
+#     existing = db.query(models.TaskAssignment).filter(
+#         models.TaskAssignment.project_id == data.project_id
+#     ).first()
+
+#     if existing:
+#         raise HTTPException(status_code=400, detail="Project is already assigned to an engineer")
+
+#     # Create assignment
+#     assignment = models.TaskAssignment(
+#         project_id=data.project_id,
+#         engineer_id=data.engineer_id,
+#         engineer_name=data.engineer_name,
+#         test_rate=data.test_rate,
+#         return_mode=data.return_mode,
+#         return_address=data.return_address,
+#         return_contact=data.return_contact,
+#         return_mobile=data.return_mobile,
+#         return_email=data.return_email,
+#     )
+
+#     db.add(assignment)
+#     db.commit()
+#     db.refresh(assignment)
+
+#     # Save subtasks in junction table
+#     if data.subtasks:
+#         for subtask_name in data.subtasks:
+#             subtask = db.query(models.SubTask).filter(
+#                 models.SubTask.subtask_name == subtask_name
+#             ).first()
+#             if subtask:
+#                 db.execute(
+#                     models.task_assignment_subtasks.insert().values(
+#                         assignment_id=assignment.id,
+#                         subtask_id=subtask.id
+#                     )
+#                 )
+#         db.commit()
+
+#     # === FINAL FIXED RETURN - Safe dictionary ===
+#     return {
+#         "id": assignment.id,
+#         "project_id": assignment.project_id,
+#         "engineer_id": assignment.engineer_id,
+#         "engineer_name": assignment.engineer_name,
+#         "test_rate": assignment.test_rate,
+#         "return_mode": assignment.return_mode,
+#         "return_address": assignment.return_address,
+#         "return_contact": assignment.return_contact,
+#         "return_mobile": assignment.return_mobile,
+#         "return_email": assignment.return_email,
+#         "test_type": data.test_type,           # added from payload
+#         "subtasks": data.subtasks or [],       # return list of strings (what frontend sent)
+#         "message": "Task assigned successfully!"
+#     }
+@router.post("/assign", status_code=201)
+async def assign_task(
+    project_id: str = Form(...),
+    engineer_id: int = Form(...),
+    engineer_name: str = Form(""),
+    test_rate: float = Form(0.0),
+    return_mode: str = Form(...),
+    return_address: Optional[str] = Form(None),
+    return_contact: Optional[str] = Form(None),
+    return_mobile: Optional[str] = Form(None),
+    return_email: Optional[str] = Form(None),
+    test_type: Optional[str] = Form(None),
+    subtasks: str = Form("[]"),                    # JSON string
+    additional_notes: Optional[str] = Form(None),  # JSON string from EditorJS
+    additional_attachments: List[UploadFile] = File(default=[]),
+    db: Session = Depends(get_db),
+    current_user = Depends(require_permission("task_assign"))
+):
+    try:
+        # Parse subtasks
+        subtasks_list = json.loads(subtasks) if subtasks else []
+
+        # Validate Engineer
+        engineer = db.query(models.User).filter(
+            models.User.id == engineer_id,
+            models.User.user_type == "engineer",
+            models.User.is_active == True
+        ).first()
+
+        if not engineer:
+            raise HTTPException(status_code=400, detail="Invalid or inactive engineer")
+
+        # Check if already assigned
+        existing = db.query(models.TaskAssignment).filter(
+            models.TaskAssignment.project_id == project_id
+        ).first()
+
+        if existing:
+            raise HTTPException(status_code=400, detail="Project is already assigned")
+
+        # Save additional files
+        saved_filenames = []
+        for file in additional_attachments:
+            if file.filename:
+                file_ext = file.filename.split(".")[-1]
+                unique_name = f"{uuid.uuid4()}.{file_ext}"
+                file_path = os.path.join(UPLOAD_DIR, unique_name)
+                
+                with open(file_path, "wb") as buffer:
+                    shutil.copyfileobj(file.file, buffer)
+                
+                saved_filenames.append(unique_name)
+
+        # Create Assignment
+        assignment = models.TaskAssignment(
+            project_id=project_id,
+            engineer_id=engineer_id,
+            engineer_name=engineer_name,
+            test_rate=test_rate,
+            return_mode=return_mode,
+            return_address=return_address,
+            return_contact=return_contact,
+            return_mobile=return_mobile,
+            return_email=return_email,
+            additional_notes=additional_notes,
+            additional_attachments=",".join(saved_filenames) if saved_filenames else None
+        )
+
+        db.add(assignment)
+        db.commit()
+        db.refresh(assignment)
+
+        # Link Subtasks
+        if subtasks_list:
+            for sub_name in subtasks_list:
+                subtask = db.query(models.SubTask).filter(
+                    models.SubTask.subtask_name == sub_name
+                ).first()
+                if subtask:
+                    db.execute(
+                        models.task_assignment_subtasks.insert().values(
+                            assignment_id=assignment.id,
+                            subtask_id=subtask.id
+                        )
+                    )
+            db.commit()
+
+        return {
+            "id": assignment.id,
+            "project_id": assignment.project_id,
+            "engineer_id": assignment.engineer_id,
+            "engineer_name": assignment.engineer_name,
+            "test_rate": assignment.test_rate,
+            "return_mode": assignment.return_mode,
+            "return_address": assignment.return_address,
+            "return_contact": assignment.return_contact,
+            "return_mobile": assignment.return_mobile,
+            "return_email": assignment.return_email,
+            "test_type": test_type,
+            "subtasks": subtasks_list,
+            "additional_notes": additional_notes,
+            "additional_attachments": saved_filenames,
+            "message": "Task assigned successfully!"
+        }
+
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=400, detail="Invalid subtasks format")
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=str(e))
+# @router.get("/tasks", response_model=List[schemas.TaskAssignmentOut])
+# def get_assigned_tasks(
+#     db: Session = Depends(get_db),
+#     current_user = Depends(get_current_user)
+# ):
+#     # Anyone who can view tasks (users with task_assign permission or admin)
+#     if hasattr(current_user, "client_id"):
+#         raise HTTPException(status_code=403, detail="Clients cannot view task assignments")
+
+#     return db.query(models.TaskAssignment).all()
+
+
+# @router.get("/tasks/{task_id}", response_model=schemas.TaskAssignmentOut)
+# def get_assigned_task(
+#     task_id: int,
+#     db: Session = Depends(get_db),
+#     current_user = Depends(get_current_user)
+# ):
+#     if hasattr(current_user, "client_id"):
+#         raise HTTPException(status_code=403, detail="Clients cannot view task details")
+
+#     task = db.query(models.TaskAssignment).filter(
+#         models.TaskAssignment.id == task_id
+#     ).first()
+
+#     if not task:
+#         raise HTTPException(status_code=404, detail="Task not found")
+
+#     return task
+
+
+# @router.get("/projects/{project_id}")
+# def get_project(
+#     project_id: str,
+#     db: Session = Depends(get_db),
+#     current_user = Depends(get_current_user)
+# ):
+#     project = db.query(models.Project).filter(models.Project.project_id == project_id).first()
+
+#     if not project:
+#         raise HTTPException(status_code=404, detail="Project not found")
+
+#     return project
+# ====================== ASSIGNMENT STATUS ======================
+# ====================== ASSIGNMENT STATUS ======================
+@router.get("/projects/{project_id:path}/assignment-status")   # ← ADD :path HERE
+def check_project_assigned(
+    project_id: str,
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    project_id = project_id.strip()                 # ← Add this line
+
+    existing_assignment = db.query(models.TaskAssignment).filter(
+        models.TaskAssignment.project_id == project_id
+    ).first()
+
+    return {
+        "project_id": project_id,
+        "is_assigned": existing_assignment is not None
+    }
+
+# @router.get("/projects")
+# def get_projects(
+#     db: Session = Depends(get_db),
+#     current_user = Depends(get_current_user)
+# ):
+#     # If client → only their projects
+#     if hasattr(current_user, "client_id"):
+#         return db.query(models.Project).filter(
+#             models.Project.client_id == current_user.client_id
+#         ).all()
+
+#     # If admin/engineer → all projects
+#     return db.query(models.Project).all()
+    
+# @router.get("/projects/{project_id}/assignment-status")
+# def check_project_assigned(
+#     project_id: str,
+#     db: Session = Depends(get_db),
+#     current_user = Depends(get_current_user)
+# ):
+#     is_assigned = db.query(models.TaskAssignment).filter(
+#         models.TaskAssignment.project_id == project_id
+#     ).first() is not None
+
+#     return {
+#         "project_id": project_id,
+#         "is_assigned": is_assigned
+#     }
+
+import re
+
+def get_financial_year():
+    date = datetime.now()
+    year = date.year
+    month = date.month
+    if month >= 4:
+        return f"{year}-{(year + 1) % 100:02d}"
+    else:
+        return f"{year-1}-{year % 100:02d}"
+    
+@router.post("/projects", status_code=201)
+async def create_project(
+    project_id: str = Form(...),
+    project_type: str = Form(...),
+    other_description: Optional[str] = Form(None),
+
+    project_date: Optional[date] = Form(None),
+    start_date: Optional[date] = Form(None),
+    deadline: Optional[date] = Form(None),
+
+    pickup_type: str = Form(...),
+    contact_person: str = Form(...),
+    phone: str = Form(...),
+    address: Optional[str] = Form(None),
+
+    country: Optional[str] = Form(None),
+    state: Optional[str] = Form(None),
+    city: Optional[str] = Form(None),
+
+    description: Optional[str] = Form(None),
+    attachments: List[UploadFile] = File([]),
+
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    try:
+        # ====================== GENERATE GLOBAL UNIQUE SERVICE NUMBER ======================
+        fy = get_financial_year()   # You need to add this helper function
+        prefix = "FT" if project_type == "test" else "RT" if project_type == "retest" else "OT"
+
+        # Find the highest existing number for this FY + prefix
+        existing = db.query(models.Project.service)\
+            .filter(models.Project.service.like(f"TS/{fy}/{prefix}%"))\
+            .all()
+
+        max_num = 0
+        for s in existing:
+            match = re.search(r'(\d{4})$', s[0])
+            if match:
+                num = int(match.group(1))
+                if num > max_num:
+                    max_num = num
+
+        next_num = (max_num + 1)
+        service = f"TS/{fy}/{prefix}{next_num:04d}"
+
+        # ====================== PREPARE PROJECT DATA ======================
+        project_dict = {
+            "project_id": project_id.strip(),
+            "project_type": project_type,
+            "service": service,                    # ← Generated server-side
+            "other_description": other_description,
+            "project_date": project_date,
+            "start_date": start_date,
+            "deadline": deadline,
+            "pickup_type": pickup_type,
+            "contact_person": contact_person,
+            "phone": phone,
+            "address": address,
+            "country": country,
+            "state": state,
+            "city": city,
+            "description": description,
+        }
+
+        if hasattr(current_user, "client_id") and current_user.client_id:
+            project_dict["client_id"] = current_user.client_id
+        else:
+            raise HTTPException(status_code=403, detail="Client login required")
+
+        if start_date and deadline:
+            delta = deadline - start_date
+            project_dict["no_of_days"] = max(delta.days + 1, 1)
+        else:
+            project_dict["no_of_days"] = 1
+
+        # Handle file uploads
+        saved_paths = []
+        if attachments:
+            os.makedirs(UPLOAD_DIR, exist_ok=True)
+            for file in attachments:
+                if file.filename:
+                    filename = f"{uuid.uuid4()}_{file.filename}"
+                    file_path = os.path.join(UPLOAD_DIR, filename)
+                    contents = await file.read()
+                    with open(file_path, "wb") as f:
+                        f.write(contents)
+                    saved_paths.append(file_path)
+
+        if saved_paths:
+            project_dict["attachments"] = ",".join(saved_paths)
+
+        # Create project
+        project = models.Project(**project_dict)
+        db.add(project)
+        db.commit()
+        db.refresh(project)
+
+        return {
+            "message": "Project created successfully",
+            "data": {
+                "id": project.id,
+                "service": project.service,
+                "project_id": project.project_id,
+                "project_type": project.project_type
+            }
+        }
+
+    except IntegrityError as e:
+        db.rollback()
+        if "unique" in str(e).lower() and "service" in str(e).lower():
+            raise HTTPException(status_code=400, detail="Service number already exists. Please try again.")
+        raise HTTPException(status_code=400, detail="Project ID or Service number already exists.")
+    
+    except Exception as e:
+        db.rollback()
+        print("ERROR:", str(e))
+        traceback.print_exc()
+        raise HTTPException(status_code=400, detail=f"Project creation failed: {str(e)}")
+# ====================== SINGLE PROJECT DETAILS ======================
+
+@router.get("/projects/{project_id:path}")
+def get_project(
+    project_id: str,
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    project_id = project_id.strip()
+
+    project = db.query(models.Project).filter(
+        models.Project.project_id == project_id
+    ).first()
+
+    if not project:
+        raise HTTPException(status_code=404, detail=f"Project with ID {project_id} not found")
+
+    # Get latest execution for completion status
+    execution = db.query(models.ProjectExecution)\
+        .join(models.TaskAssignment,
+              models.ProjectExecution.task_assignment_id == models.TaskAssignment.id)\
+        .filter(models.TaskAssignment.project_id == project.project_id)\
+        .order_by(models.ProjectExecution.execution_id.desc()).first()
+
+    return {
+        "id": project.id,
+        "project_id": project.project_id,
+        "service": getattr(project, "service", None),
+        "project_type": getattr(project, "project_type", None),
+        "client_id": project.client_id,
+        "country": getattr(project, "country", None),
+        "state": getattr(project, "state", None),
+        "city": getattr(project, "city", None),
+        "address": getattr(project, "address", None),
+        "pickup_type": getattr(project, "pickup_type", None),
+        "contact_person": getattr(project, "contact_person", None),
+        "phone": getattr(project, "phone", None),
+        "no_of_days": project.no_of_days,
+        "project_date": getattr(project, "project_date", None),
+        "start_date": project.start_date,
+        "deadline": project.deadline,
+        "description": getattr(project, "description", None),           # Editor.js JSON
+        "other_description": getattr(project, "other_description", None),
+        "attachments": getattr(project, "attachments", None),            # comma-separated paths
+        "end_time": execution.end_time if execution else None,
+        "is_completed": execution.end_time is not None if execution else False,
+    }
+
+
+@router.get("/projects")
+def get_projects(
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    if hasattr(current_user, "client_id"):
+        return db.query(models.Project).filter(
+            models.Project.client_id == current_user.client_id
+        ).all()
+
+    projects = db.query(models.Project).all()
+
+    result = []
+    for p in projects:
+        result.append({
+        "id": p.id,
+        "project_id": p.project_id,
+        "project_type": p.project_type,
+        "service": getattr(p, "service", None),
+        "client_id": p.client_id,
+        "description": getattr(p, "description", None),
+        "other_description": getattr(p, "other_description", None),
+        "attachments": getattr(p, "attachments", None),
+        "end_time": None,
+        "is_completed": False
+    })
+
+    return result
+# ────────────────────────────────────────────────
+# MASTER DATA ── Departments / Cities / Locations / Subtasks
+# ────────────────────────────────────────────────
+
+# Departments
+@router.post("/departments", response_model=schemas.DepartmentOut, status_code=201)
+def create_department(
+    dep: schemas.DepartmentCreate,
+    db: Session = Depends(get_db),
+    _current: models.User = Depends(require_permission("department_add"))
+):
+    new_dep = models.Department(**dep.model_dump())
+    db.add(new_dep)
+    db.commit()
+    db.refresh(new_dep)
+    return new_dep
+
+
+@router.get("/departments", response_model=List[schemas.DepartmentOut])
+def get_departments(db: Session = Depends(get_db), _current: models.User = Depends(get_current_user)):
+    return db.query(models.Department).filter(models.Department.deleted == False).all()
+
+
+@router.put("/departments/{dept_id}", response_model=schemas.DepartmentOut)
+def update_department(
+    dept_id: int,
+    dep: schemas.DepartmentUpdate,
+    db: Session = Depends(get_db),
+    _current: models.User = Depends(require_permission("department_edit"))
+):
+    item = db.query(models.Department).filter(
+        models.Department.dept_id == dept_id,
+        models.Department.deleted == False
+    ).first()
+    if not item:
+        raise HTTPException(404, "Department not found")
+
+    for key, value in dep.model_dump(exclude_unset=True).items():
+        setattr(item, key, value)
+
+    item.edited = True
+    item.edit_count = (item.edit_count or 0) + 1
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+@router.delete("/departments/{dept_id}", response_model=dict)
+def delete_department(
+    dept_id: int,
+    db: Session = Depends(get_db),
+    _current: models.User = Depends(require_permission("department_delete"))
+):
+    item = db.query(models.Department).filter(models.Department.dept_id == dept_id).first()
+    if not item:
+        raise HTTPException(404, "Department not found")
+    item.deleted = True
+    db.commit()
+    return {"message": "Department soft-deleted"}
+
+# ────────────────────────────────────────────────
+# CITIES
+# ────────────────────────────────────────────────
+@router.post("/cities", response_model=schemas.CityOut, status_code=201)
+def create_city(
+    city: schemas.CityCreate,
+    db: Session = Depends(get_db),
+    _current: models.User = Depends(require_permission("city_add"))
+):
+    new_city = models.City(**city.model_dump())
+    db.add(new_city)
+    db.commit()
+    db.refresh(new_city)
+    return new_city
+
+
+@router.get("/cities", response_model=List[schemas.CityOut])
+def get_cities(
+    db: Session = Depends(get_db),
+    _current: models.User = Depends(get_current_user)
+):
+    return db.query(models.City).filter(models.City.deleted == False).all()
+
+
+@router.put("/cities/{city_id}", response_model=schemas.CityOut)
+def update_city(
+    city_id: int,
+    city: schemas.CityUpdate,
+    db: Session = Depends(get_db),
+    _current: models.User = Depends(require_permission("city_edit"))
+):
+    item = db.query(models.City).filter(
+        models.City.city_id == city_id,
+        models.City.deleted == False
+    ).first()
+    if not item:
+        raise HTTPException(404, "City not found")
+
+    for key, value in city.model_dump(exclude_unset=True).items():
+        setattr(item, key, value)
+
+    item.edited = True
+    item.edit_count = (item.edit_count or 0) + 1
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+@router.delete("/cities/{city_id}", response_model=dict)
+def delete_city(
+    city_id: int,
+    db: Session = Depends(get_db),
+    _current: models.User = Depends(require_permission("city_delete"))
+):
+    item = db.query(models.City).filter(models.City.city_id == city_id).first()
+    if not item:
+        raise HTTPException(404, "City not found")
+    item.deleted = True
+    db.commit()
+    return {"message": "City soft-deleted successfully"}
+
+
+# ────────────────────────────────────────────────
+# LOCATIONS
+# ────────────────────────────────────────────────
+@router.post("/locations", response_model=schemas.LocationOut, status_code=201)
+def create_location(
+    loc: schemas.LocationCreate,
+    db: Session = Depends(get_db),
+    _current: models.User = Depends(require_permission("location_add"))
+):
+    new_loc = models.Location(**loc.model_dump())
+    db.add(new_loc)
+    db.commit()
+    db.refresh(new_loc)
+    return new_loc
+
+
+@router.get("/locations", response_model=List[schemas.LocationOut])
+def get_locations(
+    db: Session = Depends(get_db),
+    _current: models.User = Depends(get_current_user)
+):
+    return db.query(models.Location).filter(models.Location.deleted == False).all()
+
+
+@router.put("/locations/{loc_id}", response_model=schemas.LocationOut)
+def update_location(
+    loc_id: int,
+    loc: schemas.LocationUpdate,
+    db: Session = Depends(get_db),
+    _current: models.User = Depends(require_permission("location_edit"))
+):
+    item = db.query(models.Location).filter(
+        models.Location.loc_id == loc_id,
+        models.Location.deleted == False
+    ).first()
+    if not item:
+        raise HTTPException(404, "Location not found")
+
+    for key, value in loc.model_dump(exclude_unset=True).items():
+        setattr(item, key, value)
+
+    item.edited = True
+    item.edit_count = (item.edit_count or 0) + 1
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+@router.delete("/locations/{loc_id}", response_model=dict)
+def delete_location(
+    loc_id: int,
+    db: Session = Depends(get_db),
+    _current: models.User = Depends(require_permission("location_delete"))
+):
+    item = db.query(models.Location).filter(models.Location.loc_id == loc_id).first()
+    if not item:
+        raise HTTPException(404, "Location not found")
+    item.deleted = True
+    db.commit()
+    return {"message": "Location soft-deleted successfully"}
+
+
+# ────────────────────────────────────────────────
+# SUBTASKS
+# ────────────────────────────────────────────────
+# @router.post("/subtasks", response_model=schemas.SubTaskOut, status_code=201)
+# def create_subtask(
+#     data: schemas.SubTaskCreate,
+#     db: Session = Depends(get_db),
+#     _current: models.User = Depends(require_permission("subtask_add"))
+# ):
+#     subtask = models.SubTask(**data.model_dump())
+#     db.add(subtask)
+#     db.commit()
+#     db.refresh(subtask)
+#     return subtask
+
+
+# @router.get("/subtasks", response_model=List[schemas.SubTaskOut])
+# def get_subtasks(
+#     db: Session = Depends(get_db),
+#     _current: models.User = Depends(get_current_user)
+# ):
+#     return db.query(models.SubTask).filter(models.SubTask.deleted == False).all()
+
+
+# @router.put("/subtasks/{subtask_id}", response_model=schemas.SubTaskOut)
+# def update_subtask(
+#     subtask_id: int,
+#     data: schemas.SubTaskUpdate,
+#     db: Session = Depends(get_db),
+#     _current: models.User = Depends(require_permission("subtask_edit"))
+# ):
+#     subtask = db.query(models.SubTask).filter(
+#         models.SubTask.id == subtask_id,
+#         models.SubTask.deleted == False
+#     ).first()
+
+#     if not subtask:
+#         raise HTTPException(404, "Subtask not found")
+
+#     for key, value in data.model_dump(exclude_unset=True).items():
+#         setattr(subtask, key, value)
+
+#     subtask.edited = True
+#     subtask.edit_count = (subtask.edit_count or 0) + 1
+#     db.commit()
+#     db.refresh(subtask)
+#     return subtask
+
+
+# @router.delete("/subtasks/{subtask_id}", response_model=dict)
+# def delete_subtask(
+#     subtask_id: int,
+#     db: Session = Depends(get_db),
+#     _current: models.User = Depends(require_permission("subtask_delete"))
+# ):
+#     subtask = db.query(models.SubTask).filter(models.SubTask.id == subtask_id).first()
+#     if not subtask:
+#         raise HTTPException(404, "Subtask not found")
+
+#     subtask.deleted = True
+#     db.commit()
+#     return {"message": "Subtask soft-deleted successfully"}
+
+# @router.get("/tasks/{task_id}/subtasks")
+# def get_task_subtasks(
+#     task_id: int,
+#     db: Session = Depends(get_db),
+#     current_user = Depends(get_current_user)
+# ):
+#     if hasattr(current_user, "client_id"):
+#         raise HTTPException(status_code=403, detail="Clients cannot view subtasks")
+
+#     assignment = db.query(models.TaskAssignment).filter(
+#         models.TaskAssignment.id == task_id
+#     ).first()
+
+#     if not assignment:
+#         return []
+
+#     stmt = models.task_assignment_subtasks.select().where(
+#         models.task_assignment_subtasks.c.assignment_id == task_id
+#     )
+#     result = db.execute(stmt).fetchall()
+#     subtask_ids = [row.subtask_id for row in result]
+
+#     if not subtask_ids:
+#         return []
+
+#     subtasks = db.query(models.SubTask.subtask_name).filter(
+#         models.SubTask.id.in_(subtask_ids),
+#         models.SubTask.deleted == False
+#     ).all()
+
+#     return [
+#     {
+#         "id": s.id,
+#         "subtask_name": s.subtask_name
+#     }
+#     for s in db.query(models.SubTask).filter(
+#         models.SubTask.id.in_(subtask_ids),
+#         models.SubTask.deleted == False
+#     ).all()
+#     ] 
+
+@router.post("/subtasks", response_model=schemas.SubTaskOut, status_code=201)
+def create_subtask(
+    data: schemas.SubTaskCreate,
+    db: Session = Depends(get_db),
+    _current: models.User = Depends(require_permission("subtask_add"))
+):
+    subtask = models.SubTask(**data.model_dump())
+    db.add(subtask)
+    db.commit()
+    db.refresh(subtask)
+    return subtask
+
+
+@router.get("/subtasks", response_model=List[schemas.SubTaskOut])
+def get_subtasks(
+    db: Session = Depends(get_db),
+    _current: models.User = Depends(get_current_user)
+):
+    return db.query(models.SubTask)\
+             .filter(models.SubTask.deleted == False)\
+             .all()
+
+
+@router.put("/subtasks/{subtask_id}", response_model=schemas.SubTaskOut)
+def update_subtask(
+    subtask_id: int,
+    data: schemas.SubTaskUpdate,
+    db: Session = Depends(get_db),
+    _current: models.User = Depends(require_permission("subtask_edit"))
+):
+    subtask = db.query(models.SubTask).filter(
+        models.SubTask.id == subtask_id,
+        models.SubTask.deleted == False
+    ).first()
+
+    if not subtask:
+        raise HTTPException(404, "Subtask not found")
+
+    for key, value in data.model_dump(exclude_unset=True).items():
+        setattr(subtask, key, value)
+
+    subtask.edited = True
+    subtask.edit_count = (subtask.edit_count or 0) + 1
+    db.commit()
+    db.refresh(subtask)
+    return subtask
+
+
+# Optional: Get task subtasks with category
+@router.get("/tasks/{task_id}/subtasks")
+def get_task_subtasks(
+    task_id: int,
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    if hasattr(current_user, "client_id"):
+        raise HTTPException(status_code=403, detail="Clients cannot view subtasks")
+
+    assignment = db.query(models.TaskAssignment).filter(
+        models.TaskAssignment.id == task_id
+    ).first()
+
+    if not assignment:
+        return []
+
+    stmt = models.task_assignment_subtasks.select().where(
+        models.task_assignment_subtasks.c.assignment_id == task_id
+    )
+    result = db.execute(stmt).fetchall()
+    subtask_ids = [row.subtask_id for row in result]
+
+    if not subtask_ids:
+        return []
+
+    subtasks = db.query(models.SubTask).filter(
+        models.SubTask.id.in_(subtask_ids),
+        models.SubTask.deleted == False
+    ).all()
+
+    return [
+        {
+            "id": s.id,
+            "subtask_name": s.subtask_name,
+            "category": s.category,          # ✅ added
+            "test_type": s.test_type
+        }
+        for s in subtasks
+    ]
+
+# ────────────────────────────────────────────────
+# GET ALL ASSIGNED TASKS (for TaskManage dropdown)
+# ────────────────────────────────────────────────
+# @router.get("/tasks")
+
+# def get_assigned_tasks(
+#     db: Session = Depends(get_db),
+#     current_user = Depends(get_current_user)
+# ):
+#     if hasattr(current_user, "client_id"):
+#         raise HTTPException(status_code=403, detail="Clients cannot view task assignments")
+
+#     assignments = db.query(models.TaskAssignment).all()
+
+#     result = []
+
+#     for a in assignments:
+#         # 🔥 GET LATEST EXECUTION FOR THIS TASK
+#         # execution = db.query(models.ProjectExecution)\
+#         #     .filter(models.ProjectExecution.task_assignment_id == a.id)\
+#         #     .order_by(models.ProjectExecution.execution_id.desc())\
+#         #     .first()
+
+#         result.append({
+#             "id": a.id,
+#             "project_id": a.project_id,
+#             "engineer_id": a.engineer_id,
+#             "engineer_name": a.engineer_name,
+#             "test_rate": a.test_rate,
+#             "return_mode": a.return_mode,
+#             "return_address": a.return_address,
+#             "return_contact": a.return_contact,
+#             "return_mobile": a.return_mobile,
+#             "return_email": a.return_email,
+
+           
+#             # "project_end_time": execution.project_end_time if execution else None
+#         })
+
+#     return result
+
+# @router.get("/tasks")----2:41
+# def get_assigned_tasks(
+#     db: Session = Depends(get_db),
+#     current_user = Depends(get_current_user)
+# ):
+#     if hasattr(current_user, "client_id"):
+#         raise HTTPException(
+#             status_code=403,
+#             detail="Clients cannot view task assignments"
+#         )
+
+#     assignments = db.query(models.TaskAssignment).all()
+
+#     result = []
+
+#     for a in assignments:
+
+#         # ✅ GET LATEST EXECUTION
+#         execution = (
+#             db.query(models.ProjectExecution)
+#             .filter(models.ProjectExecution.task_assignment_id == a.id)
+#             .order_by(models.ProjectExecution.execution_id.desc())
+#             .first()
+#         )
+
+#         # ✅ CHECK COMPLETED
+#         is_completed = False
+
+#         if execution and execution.end_time:
+#             is_completed = True
+
+#         result.append({
+#             "id": a.id,
+#             "project_id": a.project_id,
+#             "engineer_id": a.engineer_id,
+#             "engineer_name": a.engineer_name,
+#             "test_rate": a.test_rate,
+#             "return_mode": a.return_mode,
+#             "return_address": a.return_address,
+#             "return_contact": a.return_contact,
+#             "return_mobile": a.return_mobile,
+#             "return_email": a.return_email,
+
+#             # ✅ SEND THIS TO FRONTEND
+#             "is_completed": is_completed
+#         })
+
+#     return result
+@router.get("/tasks")
+def get_assigned_tasks(
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    if hasattr(current_user, "client_id"):
+        raise HTTPException(
+            status_code=403,
+            detail="Clients cannot view task assignments"
+        )
+
+    assignments = db.query(models.TaskAssignment).all()
+
+    result = []
+
+    for a in assignments:
+        # Get all linked subtasks for this assignment
+        subtask_links = db.query(models.task_assignment_subtasks).filter(
+            models.task_assignment_subtasks.c.assignment_id == a.id
+        ).all()
+
+        total_subtasks = len(subtask_links)
+
+        # Get all completed subtask executions (across all shifts)
+        completed_subtasks = db.query(models.ProjectSubtaskExecution).join(
+            models.ProjectExecution,
+            models.ProjectSubtaskExecution.execution_id == models.ProjectExecution.execution_id
+        ).filter(
+            models.ProjectExecution.task_assignment_id == a.id,
+            models.ProjectSubtaskExecution.subtask_end_time.isnot(None)
+        ).count()
+
+        # A task is fully completed only if ALL subtasks are done
+        is_fully_completed = (total_subtasks > 0 and completed_subtasks >= total_subtasks)
+
+        # Get latest execution (for shift status)
+        latest_execution = (
+            db.query(models.ProjectExecution)
+            .filter(models.ProjectExecution.task_assignment_id == a.id)
+            .order_by(models.ProjectExecution.execution_id.desc())
+            .first()
+        )
+
+        result.append({
+            "id": a.id,
+            "project_id": a.project_id,
+            "engineer_id": a.engineer_id,
+            "engineer_name": a.engineer_name,
+            "test_rate": a.test_rate,
+            "return_mode": a.return_mode,
+            "return_address": a.return_address,
+            "return_contact": a.return_contact,
+            "return_mobile": a.return_mobile,
+            "return_email": a.return_email,
+
+            # ✅ This is the key fix
+            "is_completed": is_fully_completed,
+
+            # Optional: helpful for frontend
+            "total_subtasks": total_subtasks,
+            "completed_subtasks": completed_subtasks,
+            "has_active_shift": latest_execution is not None and latest_execution.end_time is None
+        })
+
+    return result
+@router.get("/tasks/{task_id}")
+def get_assigned_task(
+    task_id: int,
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    if hasattr(current_user, "client_id"):
+        raise HTTPException(status_code=403, detail="Clients cannot view task details")
+
+    task = db.query(models.TaskAssignment).filter(
+        models.TaskAssignment.id == task_id
+    ).first()
+
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+    # === FIXED: Get subtasks as plain strings ===
+    stmt = models.task_assignment_subtasks.select().where(
+        models.task_assignment_subtasks.c.assignment_id == task_id
+    )
+    result = db.execute(stmt).fetchall()
+    subtask_ids = [row.subtask_id for row in result]
+
+    subtasks_list = []
+    if subtask_ids:
+        subtasks = db.query(models.SubTask.subtask_name).filter(
+            models.SubTask.id.in_(subtask_ids),
+            models.SubTask.deleted == False
+        ).all()
+        subtasks_list = [s[0] for s in subtasks]   # This forces list of strings
+
+    return {
+        "id": task.id,
+        "project_id": task.project_id,
+        "engineer_id": task.engineer_id,
+        "engineer_name": task.engineer_name,
+        "test_rate": task.test_rate,
+        "return_mode": task.return_mode,
+        "return_address": task.return_address,
+        "return_contact": task.return_contact,
+        "return_mobile": task.return_mobile,
+        "return_email": task.return_email,
+        "end_time": getattr(task, "end_time", None),
+        "subtasks": subtasks_list                    # ← This must be List[str]
+    }
+
+
+# @router.get("/my-tasks")
+# def get_my_tasks(db: Session = Depends(get_db), current_user = Depends(get_current_user)):
+#     if not hasattr(current_user, "user_type") or current_user.user_type != "engineer":
+#         raise HTTPException(status_code=403, detail="Only engineers can access")
+
+#     tasks = db.query(models.TaskAssignment).filter(
+#         models.TaskAssignment.engineer_id == current_user.id
+#     ).all()
+
+#     result = []
+#     for task in tasks:
+
+#         # ANY completed execution
+#         completed = db.query(models.ProjectExecution).filter(
+#             models.ProjectExecution.task_assignment_id == task.id,
+#             models.ProjectExecution.end_time.isnot(None)
+#         ).first()
+
+#         # latest execution (for in-progress check)
+#         latest = db.query(models.ProjectExecution)\
+#             .filter(models.ProjectExecution.task_assignment_id == task.id)\
+#             .order_by(models.ProjectExecution.execution_id.desc())\
+#             .first()
+
+#         result.append({
+#             "id": task.id,
+#             "project_id": task.project_id,
+#             "engineer_name": task.engineer_name,
+#             "test_rate": task.test_rate,
+#             "return_mode": task.return_mode,
+#             "end_time": completed.end_time if completed else None,
+#             "is_completed": completed is not None,
+#             "is_in_progress": latest is not None and latest.end_time is None
+#         })
+
+#     return result
+
+# today 28/5/26-4:58
+@router.get("/my-tasks")
+def get_my_tasks(db: Session = Depends(get_db), current_user = Depends(get_current_user)):
+    if not hasattr(current_user, "user_type") or current_user.user_type != "engineer":
+        raise HTTPException(status_code=403, detail="Only engineers can access")
+
+    tasks = db.query(models.TaskAssignment).filter(
+        models.TaskAssignment.engineer_id == current_user.id
+    ).all()
+
+    result = []
+    for task in tasks:
+        # Count total subtasks for this task
+        total_subtasks = db.query(models.task_assignment_subtasks).filter(
+            models.task_assignment_subtasks.c.assignment_id == task.id
+        ).count()
+
+        # Count globally completed subtasks (across ALL shifts)
+        completed_subtasks = db.query(models.ProjectSubtaskExecution).join(
+            models.ProjectExecution,
+            models.ProjectSubtaskExecution.execution_id == models.ProjectExecution.execution_id
+        ).filter(
+            models.ProjectExecution.task_assignment_id == task.id,
+            models.ProjectSubtaskExecution.subtask_end_time.isnot(None)
+        ).count()
+
+        is_fully_completed = (total_subtasks > 0 and completed_subtasks >= total_subtasks)
+
+        # Latest execution for in-progress check
+        latest = db.query(models.ProjectExecution)\
+            .filter(models.ProjectExecution.task_assignment_id == task.id)\
+            .order_by(models.ProjectExecution.execution_id.desc())\
+            .first()
+
+        result.append({
+            "id": task.id,
+            "project_id": task.project_id,
+            "engineer_name": task.engineer_name,
+            "test_rate": task.test_rate,
+            "return_mode": task.return_mode,
+            "deadline": getattr(task, "deadline", None),
+            "end_time": None,  # not meaningful at task level
+            "is_completed": is_fully_completed,
+            "is_in_progress": latest is not None and latest.end_time is None
+        })
+
+    return result
+
+# # ====================== GET TASK 1 ======================
+
+# @router.get("/tasks/{task_id}")
+# def get_task(task_id: int, db: Session = Depends(get_db)):
+#     task = db.query(models.TaskAssignment).filter_by(id=task_id).first()
+#     if not task:
+#         raise HTTPException(status_code=404, detail="Task not found")
+
+#     latest = db.query(models.ProjectExecution)\
+#         .filter(models.ProjectExecution.task_assignment_id == task_id)\
+#         .order_by(models.ProjectExecution.execution_id.desc())\
+#         .first()
+
+#     return {
+#         "id": task.id,
+#         "project_id": task.project_id,
+#         "engineer_name": task.engineer_name,
+#         "is_completed": latest.project_end_time is not None if latest else False,
+#         "is_accepted": latest.task_accepted_time is not None if latest else False,   # ← Important
+#         "is_started": latest.project_start_time is not None if latest else False,
+#     }
+# ====================== Test Router Above is Correctly working  ======================
+# ====================== GET TASK DETAILS (for PerformTask) ======================
+@router.get("/tasks/{task_id}/perform")
+def get_task_for_perform(
+    task_id: int,
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    task = db.query(models.TaskAssignment).filter(
+        models.TaskAssignment.id == task_id
+    ).first()
+
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+    execution = db.query(models.ProjectExecution)\
+        .filter(models.ProjectExecution.task_assignment_id == task_id)\
+        .order_by(models.ProjectExecution.execution_id.desc())\
+        .first()
+
+    is_started = execution is not None and execution.start_time is not None
+    is_completed = execution is not None and execution.end_time is not None
+
+    # subtasks
+    stmt = models.task_assignment_subtasks.select().where(
+        models.task_assignment_subtasks.c.assignment_id == task_id
+    )
+    result = db.execute(stmt).fetchall()
+    subtask_ids = [row.subtask_id for row in result]
+
+    subtasks_list = []
+    if subtask_ids:
+        subtasks = db.query(models.SubTask.subtask_name)\
+            .filter(models.SubTask.id.in_(subtask_ids), models.SubTask.deleted == False)\
+            .all()
+        subtasks_list = [s[0] for s in subtasks]
+
+    return {
+        "id": task.id,
+        "project_id": task.project_id,
+        "engineer_name": task.engineer_name,
+        "is_started": is_started,
+        "is_completed": is_completed,
+        "subtasks": subtasks_list
+    }
+# TODAY 
+# @router.post("/tasks/{task_id}/start")
+# def start_project(
+#     task_id: int,
+#     db: Session = Depends(get_db),
+#     current_user = Depends(get_current_user)
+# ):
+#     task = db.query(models.TaskAssignment).filter(
+#         models.TaskAssignment.id == task_id
+#     ).first()
+
+#     if not task:
+#         raise HTTPException(status_code=404, detail="Task not found")
+
+#     existing = db.query(models.ProjectExecution).filter(
+#         models.ProjectExecution.task_assignment_id == task_id,
+#         models.ProjectExecution.end_time == None 
+#     ).first()
+
+#     if existing:
+#         raise HTTPException(status_code=400, detail="Project already started")
+
+#     execution = models.ProjectExecution(
+#         task_assignment_id=task_id,
+#         start_time=datetime.now()   
+#     )
+
+#     db.add(execution)
+#     db.commit()
+#     db.refresh(execution)
+
+#     return {
+#         "message": "Project started successfully",
+#         "start_time": execution.start_time
+#     }
+# @router.post("/tasks/{task_id}/end")
+# def end_project(
+#     task_id: int,
+#     db: Session = Depends(get_db),
+#     current_user = Depends(get_current_user)
+# ):
+#     # Get active execution
+#     execution = db.query(models.ProjectExecution).filter(
+#         models.ProjectExecution.task_assignment_id == task_id,
+#         models.ProjectExecution.end_time == None
+#     ).order_by(models.ProjectExecution.execution_id.desc()).first()
+
+#     if not execution:
+#         raise HTTPException(status_code=400, detail="Project not started yet")
+
+#     # End project
+#     execution.end_time = datetime.now()
+
+#     db.commit()
+#     db.refresh(execution)
+
+#     return {
+#         "message": "Project ended successfully",
+#         "end_time": execution.end_time
+#     }
+
+
+# @router.get("/tasks/{task_id}/subtask-logs")
+# def get_subtask_logs(
+#     task_id: int,
+#     db: Session = Depends(get_db),
+#     current_user = Depends(get_current_user)
+# ):
+#     # Get active execution
+#     execution = db.query(models.ProjectExecution).filter(
+#         models.ProjectExecution.task_assignment_id == task_id
+#     ).order_by(models.ProjectExecution.execution_id.desc()).first()
+
+#     if not execution:
+#         return []
+
+#     logs = db.query(models.ProjectSubtaskExecution)\
+#         .join(models.SubTask, models.ProjectSubtaskExecution.subtask_id == models.SubTask.id)\
+#         .filter(models.ProjectSubtaskExecution.execution_id == execution.execution_id)\
+#         .all()
+
+#     result = []
+#     for log in logs:
+#         result.append({
+#             "subtask_name": log.subtask.subtask_name,
+#             "start_time": log.subtask_start_time,
+#             "end_time": log.subtask_end_time,
+#             "remarks": log.remarks
+#         })
+
+#     return result
+
+
+# today 
+# ====================== START PROJECT (Allow Multiple Starts) ======================
+# @router.post("/tasks/{task_id}/start")
+# def start_project(
+#     task_id: int,
+#     db: Session = Depends(get_db),
+#     current_user = Depends(get_current_user)
+# ):
+#     task = db.query(models.TaskAssignment).filter(
+#         models.TaskAssignment.id == task_id
+#     ).first()
+
+#     if not task:
+#         raise HTTPException(status_code=404, detail="Task not found")
+
+#     # Allow multiple starts - just create new execution if needed
+#     active_execution = db.query(models.ProjectExecution).filter(
+#         models.ProjectExecution.task_assignment_id == task_id,
+#         models.ProjectExecution.end_time == None
+#     ).first()
+
+#     if active_execution:
+#         return {
+#             "message": "Project is already started",
+#             "execution_id": active_execution.execution_id
+#         }
+
+#     # Create new execution
+#     execution = models.ProjectExecution(
+#         task_assignment_id=task_id,
+#         start_time=datetime.now()
+#     )
+
+#     db.add(execution)
+#     db.commit()
+#     db.refresh(execution)
+
+#     return {
+#         "message": "Project started successfully",
+#         "start_time": execution.start_time,
+#         "execution_id": execution.execution_id,
+#         "accept_time": execution.accept_time
+#     }
+
+
+# # ====================== END PROJECT (Only if all subtasks completed) ======================
+# @router.post("/tasks/{task_id}/end")
+# def end_project(
+#     task_id: int,
+#     db: Session = Depends(get_db),
+#     current_user = Depends(get_current_user)
+# ):
+#     # Get latest execution
+#     execution = db.query(models.ProjectExecution).filter(
+#         models.ProjectExecution.task_assignment_id == task_id
+#     ).order_by(models.ProjectExecution.execution_id.desc()).first()
+
+#     if not execution:
+#         raise HTTPException(400, "Project has not been started yet")
+
+#     if execution.end_time:
+#         raise HTTPException(400, "Project is already ended")
+
+#     # Check if all subtasks are completed
+#     total_subtasks = db.query(models.task_assignment_subtasks).filter(
+#         models.task_assignment_subtasks.c.assignment_id == task_id
+#     ).count()
+
+#     completed_subtasks = db.query(models.ProjectSubtaskExecution).filter(
+#         models.ProjectSubtaskExecution.execution_id == execution.execution_id,
+#         models.ProjectSubtaskExecution.subtask_end_time.isnot(None)
+#     ).count()
+
+#     if completed_subtasks < total_subtasks:
+#         raise HTTPException(
+#             status_code=400, 
+#             detail="Cannot end project. All subtasks must be completed first."
+#         )
+
+#     # End the project
+#     execution.end_time = datetime.now()
+#     db.commit()
+#     db.refresh(execution)
+
+#     return {
+#         "message": "Project ended successfully",
+#         "end_time": execution.end_time
+#     }
+
+# # ====================== SUBTASK LOGS (for PerformTask History) ======================
+# @router.get("/tasks/{task_id}/subtask-logs")
+# def get_subtask_logs(
+#     task_id: int,
+#     db: Session = Depends(get_db),
+#     current_user = Depends(get_current_user)
+# ):
+#     try:
+#         # Get latest execution for this task
+#         execution = db.query(models.ProjectExecution).filter(
+#             models.ProjectExecution.task_assignment_id == task_id
+#         ).order_by(models.ProjectExecution.execution_id.desc()).first()
+
+#         if not execution:
+#             return []
+
+#         # Get all subtask logs for this execution
+#         logs = db.query(
+#             models.ProjectSubtaskExecution,
+#             models.SubTask.subtask_name
+#         ).join(
+#             models.SubTask,
+#             models.ProjectSubtaskExecution.subtask_id == models.SubTask.id
+#         ).filter(
+#             models.ProjectSubtaskExecution.execution_id == execution.execution_id
+#         ).order_by(
+#             models.ProjectSubtaskExecution.subtask_start_time.asc()
+#         ).all()
+
+#         result = []
+#         for log, subtask_name in logs:
+#             result.append({
+#                 "subtask_name": subtask_name,
+#                 "start_time": log.subtask_start_time,
+#                 "end_time": log.subtask_end_time,
+#                 "remarks": log.remarks
+#             })
+
+#         return result
+
+#     except Exception as e:
+#         print(f"❌ Error in get_subtask_logs: {str(e)}")
+#         import traceback
+#         traceback.print_exc()
+#         return []   # Return empty list instead of crashing
+    
+
+
+
+# # ====================== START SUBTASK (only once per subtask) ======================
+# @router.post("/tasks/{task_id}/subtask/start")
+# def start_subtask(
+#     task_id: int,
+#     action: StartSubtask,
+#     db: Session = Depends(get_db),
+#     current_user=Depends(get_current_user)
+# ):
+#     # Find subtask_id using the subtask_name you are sending
+#     subtask = db.query(models.SubTask).filter(
+#         models.SubTask.subtask_name == action.subtask_name
+#     ).first()
+
+#     if not subtask:
+#         raise HTTPException(status_code=404, detail="Subtask not found")
+
+#     subtask_id = subtask.id
+
+#     # Verify this subtask actually belongs to the task assignment
+#     subtask_link = db.query(models.task_assignment_subtasks).filter(
+#         models.task_assignment_subtasks.c.assignment_id == task_id,
+#         models.task_assignment_subtasks.c.subtask_id == subtask_id
+#     ).first()
+
+#     if not subtask_link:
+#         raise HTTPException(status_code=404, detail="Subtask not assigned to this task")
+
+#     # Get latest active project execution
+#     execution = db.query(models.ProjectExecution).filter(
+#         models.ProjectExecution.task_assignment_id == task_id
+#     ).order_by(models.ProjectExecution.execution_id.desc()).first()
+
+#     if not execution:
+#         raise HTTPException(status_code=400, detail="Project must be started first")
+
+#     if execution.end_time:
+#         raise HTTPException(status_code=400, detail="Project is already ended")
+
+#     # Check if this subtask was already started in this execution
+#     already_started = db.query(models.ProjectSubtaskExecution).filter(
+#         models.ProjectSubtaskExecution.execution_id == execution.execution_id,
+#         models.ProjectSubtaskExecution.subtask_id == subtask_id,
+#         models.ProjectSubtaskExecution.subtask_start_time.isnot(None)
+#     ).first()
+
+#     if already_started:
+#         raise HTTPException(status_code=400, detail="Subtask has already been started")
+
+#     # Create new subtask execution record (start only once)
+#     subtask_exec = models.ProjectSubtaskExecution(
+#         execution_id=execution.execution_id,
+#         subtask_id=subtask_id,
+#         subtask_start_time=datetime.now(),
+#         subtask_end_time=None,
+#         remarks=None
+#     )
+
+#     db.add(subtask_exec)
+#     db.commit()
+#     db.refresh(subtask_exec)
+
+#     return {
+#         "message": "Subtask started successfully",
+#         "subtask_execution_id": subtask_exec.subtask_execution_id,
+#         "start_time": subtask_exec.subtask_start_time
+#     }
+
+# @router.post("/tasks/{task_id}/subtask/end")
+# def end_subtask(
+#     task_id: int,
+#     action: EndSubtask,
+#     db: Session = Depends(get_db),
+#     current_user=Depends(get_current_user)
+# ):
+#     subtask_id = action.subtask_id
+
+#     execution = db.query(models.ProjectExecution).filter(
+#         models.ProjectExecution.task_assignment_id == task_id
+#     ).order_by(models.ProjectExecution.execution_id.desc()).first()
+
+#     if not execution or execution.end_time:
+#         raise HTTPException(status_code=400, detail="Project is not active")
+
+#     subtask_exec = db.query(models.ProjectSubtaskExecution).filter(
+#         models.ProjectSubtaskExecution.execution_id == execution.execution_id,
+#         models.ProjectSubtaskExecution.subtask_id == subtask_id,
+#         models.ProjectSubtaskExecution.subtask_start_time.isnot(None),
+#         models.ProjectSubtaskExecution.subtask_end_time.is_(None)
+#     ).first()
+
+#     if not subtask_exec:
+#         already_ended = db.query(models.ProjectSubtaskExecution).filter(
+#             models.ProjectSubtaskExecution.execution_id == execution.execution_id,
+#             models.ProjectSubtaskExecution.subtask_id == subtask_id,
+#             models.ProjectSubtaskExecution.subtask_end_time.isnot(None)
+#         ).first()
+        
+#         if already_ended:
+#             raise HTTPException(status_code=400, detail="Subtask has already been ended")
+#         else:
+#             raise HTTPException(status_code=400, detail="Subtask has not been started yet")
+
+#     # ✅ FIX APPLIED HERE
+#     subtask_exec.subtask_end_time = datetime.now()
+#     subtask_exec.remarks = action.remarks   # ⭐ IMPORTANT LINE
+
+#     db.commit()
+#     db.refresh(subtask_exec)
+
+#     return {
+#         "message": "Subtask ended successfully",
+#         "subtask_execution_id": subtask_exec.subtask_execution_id,
+#         "end_time": subtask_exec.subtask_end_time,
+#         "remarks": subtask_exec.remarks   # optional (good for debugging)
+#     }
+
+
+# # accept route 
+# # ====================== ACCEPT TASK ======================
+# # ====================== ACCEPT TASK ======================
+# @router.post("/tasks/{task_id}/accept")
+# def accept_task(
+#     task_id: int,
+#     db: Session = Depends(get_db),
+#     current_user = Depends(get_current_user)
+# ):
+#     # Get the latest execution
+#     execution = db.query(models.ProjectExecution).filter(
+#         models.ProjectExecution.task_assignment_id == task_id
+#     ).order_by(models.ProjectExecution.execution_id.desc()).first()
+
+#     if not execution:
+#         raise HTTPException(status_code=400, detail="Project has not been started yet")
+
+#     if execution.end_time:
+#         raise HTTPException(status_code=400, detail="Project is already ended")
+
+#     # Check if already accepted
+#     if execution.accept_time:
+#         return {
+#             "message": "Task already accepted",
+#             "accept_time": execution.accept_time,
+#             "execution_id": execution.execution_id
+#         }
+
+#     # Accept the task
+#     execution.accept_time = datetime.now()
+#     db.commit()
+#     db.refresh(execution)
+
+#     return {
+#         "message": "Task accepted successfully",
+#         "accept_time": execution.accept_time,
+#         "execution_id": execution.execution_id
+#     }
+
+
+# ====================== START PROJECT (Manager - Multiple Starts Allowed) ======================
+@router.post("/tasks/{task_id}/start")
+def start_project(task_id: int, db: Session = Depends(get_db)):
+
+    task = db.query(models.TaskAssignment).filter_by(id=task_id).first()
+    if not task:
+        raise HTTPException(404, "Task not found")
+
+    # 🔥 CHECK IF PROJECT ALREADY COMPLETED
+    total = db.query(models.task_assignment_subtasks).filter_by(
+        assignment_id=task_id
+    ).count()
+
+    completed = db.query(models.ProjectSubtaskExecution).join(
+        models.ProjectExecution,
+        models.ProjectSubtaskExecution.execution_id == models.ProjectExecution.execution_id
+    ).filter(
+        models.ProjectExecution.task_assignment_id == task_id,
+        models.ProjectSubtaskExecution.subtask_end_time.isnot(None)
+    ).count()
+
+    if total > 0 and completed >= total:
+        raise HTTPException(400, "❌ Project already completed. Cannot restart.")
+
+    # 🔥 PREVENT MULTIPLE ACTIVE EXECUTIONS
+    active = db.query(models.ProjectExecution).filter(
+        models.ProjectExecution.task_assignment_id == task_id,
+        models.ProjectExecution.end_time.is_(None)
+    ).first()
+
+    if active:
+        return {"message": "Already running", "execution_id": active.execution_id}
+
+    # 🔥 NEW EXECUTION → ACCEPT REQUIRED AGAIN
+    execution = models.ProjectExecution(
+        task_assignment_id=task_id,
+        start_time=datetime.now(),
+        accept_time=None   # 🔥 FORCE RE-ACCEPT
+    )
+
+    db.add(execution)
+    db.commit()
+    db.refresh(execution)
+
+    return {
+        "message": "✅ Project started. Waiting for acceptance.",
+        "execution_id": execution.execution_id,
+        "start_time": execution.start_time
+    }
+
+@router.post("/tasks/{task_id}/accept")
+def accept_task(task_id: int, db: Session = Depends(get_db)):
+
+    execution = db.query(models.ProjectExecution).filter(
+        models.ProjectExecution.task_assignment_id == task_id,
+        models.ProjectExecution.end_time.is_(None)
+    ).first()
+
+    if not execution:
+        raise HTTPException(400, "Project not started")
+
+    if execution.accept_time:
+        return {"message": "Already accepted", "accept_time": execution.accept_time}
+
+    execution.accept_time = datetime.now()
+    db.commit()
+    db.refresh(execution)
+
+    return {
+        "message": "Accepted",
+        "accept_time": execution.accept_time
+    }
+
+@router.post("/tasks/{task_id}/subtask/start")
+def start_subtask(
+    task_id: int,
+    action: StartSubtask,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user)
+):
+    # 🔹 Get active execution
+    execution = db.query(models.ProjectExecution).filter(
+        models.ProjectExecution.task_assignment_id == task_id,
+        models.ProjectExecution.end_time.is_(None)
+    ).first()
+
+    if not execution:
+        raise HTTPException(400, "No active shift. Ask manager to start.")
+
+    if not execution.accept_time:
+        raise HTTPException(400, "Please accept the task first")
+
+    # 🔹 Get subtask
+    subtask = db.query(models.SubTask).filter(
+        models.SubTask.subtask_name == action.subtask_name
+    ).first()
+
+    if not subtask:
+        raise HTTPException(404, "Subtask not found")
+
+    # 🔥 1. CHECK IF ALREADY COMPLETED (GLOBAL)
+    completed = db.query(models.ProjectSubtaskExecution).join(
+        models.ProjectExecution,
+        models.ProjectSubtaskExecution.execution_id == models.ProjectExecution.execution_id
+    ).filter(
+        models.ProjectExecution.task_assignment_id == task_id,
+        models.ProjectSubtaskExecution.subtask_id == subtask.id,
+        models.ProjectSubtaskExecution.subtask_end_time.isnot(None)
+    ).first()
+
+    if completed:
+        raise HTTPException(400, "Subtask already completed")
+
+    # 🔥 2. CHECK IF INCOMPLETE FROM OLD EXECUTION (RESUME)
+    incomplete = db.query(models.ProjectSubtaskExecution).join(
+        models.ProjectExecution,
+        models.ProjectSubtaskExecution.execution_id == models.ProjectExecution.execution_id
+    ).filter(
+        models.ProjectExecution.task_assignment_id == task_id,
+        models.ProjectSubtaskExecution.subtask_id == subtask.id,
+        models.ProjectSubtaskExecution.subtask_end_time.is_(None)
+    ).first()
+
+    if incomplete:
+        # 🔥 RESUME NEW ENTRY (NEW EXECUTION)
+        subtask_exec = models.ProjectSubtaskExecution(
+            execution_id=execution.execution_id,
+            subtask_id=subtask.id,
+            subtask_start_time=datetime.now(),
+            remarks="Resumed from previous shift"
+        )
+
+        db.add(subtask_exec)
+        db.commit()
+        db.refresh(subtask_exec)
+
+        return {
+            "message": "Subtask resumed",
+            "start_time": subtask_exec.subtask_start_time
+        }
+
+    # 🔹 3. NORMAL START
+    subtask_exec = models.ProjectSubtaskExecution(
+        execution_id=execution.execution_id,
+        subtask_id=subtask.id,
+        subtask_start_time=datetime.now()
+    )
+
+    db.add(subtask_exec)
+    db.commit()
+    db.refresh(subtask_exec)
+
+    return {
+        "message": "Subtask started",
+        "start_time": subtask_exec.subtask_start_time
+    }
+@router.post("/tasks/{task_id}/subtask/end")
+def end_subtask(
+    task_id: int,
+    action: EndSubtask,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user)
+):
+
+    # 🔥 1. CHECK ACTIVE EXECUTION (MANDATORY)
+    execution = db.query(models.ProjectExecution).filter(
+        models.ProjectExecution.task_assignment_id == task_id,
+        models.ProjectExecution.end_time.is_(None)
+    ).first()
+
+    if not execution:
+        raise HTTPException(
+            400,
+            "❌ Project is not active. Please wait for restart."
+        )
+
+    # 🔥 2. FIND ACTIVE SUBTASK ACROSS ALL EXECUTIONS (FIX)
+    subtask_exec = db.query(models.ProjectSubtaskExecution).join(
+        models.ProjectExecution,
+        models.ProjectSubtaskExecution.execution_id == models.ProjectExecution.execution_id
+    ).filter(
+        models.ProjectExecution.task_assignment_id == task_id,
+        models.ProjectSubtaskExecution.subtask_id == action.subtask_id,
+        models.ProjectSubtaskExecution.subtask_start_time.isnot(None),
+        models.ProjectSubtaskExecution.subtask_end_time.is_(None)
+    ).order_by(
+        models.ProjectSubtaskExecution.subtask_start_time.desc()
+    ).first()
+
+    if not subtask_exec:
+        raise HTTPException(
+            400,
+            "❌ No active subtask found (start or resume first)"
+        )
+
+    # 🔥 3. END SUBTASK
+    subtask_exec.subtask_end_time = datetime.now()
+    subtask_exec.remarks = action.remarks
+
+    db.commit()
+    db.refresh(subtask_exec)
+
+    # 🔥 4. CHECK PROJECT COMPLETION
+    total = db.query(models.task_assignment_subtasks).filter_by(
+        assignment_id=task_id
+    ).count()
+
+    completed = db.query(models.ProjectSubtaskExecution).join(
+        models.ProjectExecution,
+        models.ProjectSubtaskExecution.execution_id == models.ProjectExecution.execution_id
+    ).filter(
+        models.ProjectExecution.task_assignment_id == task_id,
+        models.ProjectSubtaskExecution.subtask_end_time.isnot(None)
+    ).count()
+
+    return {
+        "message": "✅ Subtask ended",
+        "is_project_completed": total > 0 and completed >= total
+    }
+@router.post("/tasks/{task_id}/end")
+def end_project(task_id: int, db: Session = Depends(get_db)):
+
+    execution = db.query(models.ProjectExecution).filter(
+        models.ProjectExecution.task_assignment_id == task_id,
+        models.ProjectExecution.end_time.is_(None)
+    ).first()
+
+    if not execution:
+        raise HTTPException(400, "No active execution")
+
+    # 🔥 END CURRENT SHIFT
+    execution.end_time = datetime.now()
+
+    # 🔥 CHECK GLOBAL COMPLETION
+    total = db.query(models.task_assignment_subtasks).filter_by(
+        assignment_id=task_id
+    ).count()
+
+    completed = db.query(models.ProjectSubtaskExecution).join(
+        models.ProjectExecution,
+        models.ProjectSubtaskExecution.execution_id == models.ProjectExecution.execution_id
+    ).filter(
+        models.ProjectExecution.task_assignment_id == task_id,
+        models.ProjectSubtaskExecution.subtask_end_time.isnot(None)
+    ).count()
+
+    db.commit()
+
+    if total > 0 and completed >= total:
+        return {
+            "message": "✅ Project fully completed",
+            "is_completed": True
+        }
+
+    return {
+        "message": "Shift ended → You can restart later",
+        "is_completed": False
+    }
+
+# @router.get("/tasks/{task_id}/subtask-logs")
+# def get_logs(task_id: int, db: Session = Depends(get_db)):
+
+#     logs = db.query(
+#         models.ProjectSubtaskExecution,
+#         models.SubTask.subtask_name
+#     ).join(
+#         models.SubTask,
+#         models.ProjectSubtaskExecution.subtask_id == models.SubTask.id
+#     ).join(
+#         models.ProjectExecution,
+#         models.ProjectSubtaskExecution.execution_id == models.ProjectExecution.execution_id
+#     ).filter(
+#         models.ProjectExecution.task_assignment_id == task_id
+#     ).order_by(
+#         models.ProjectSubtaskExecution.subtask_start_time.asc()
+#     ).all()
+
+#     return [
+#         {
+#             "subtask_name": name,
+#             "category": log.subtask.category if log.subtask else None,
+#             "start_time": log.subtask_start_time,
+#             "end_time": log.subtask_end_time,
+#             "remarks": log.remarks
+#         }
+#         for log, name in logs
+#     ]10
+@router.get("/tasks/{task_id}/subtask-logs")
+def get_logs(task_id: int, db: Session = Depends(get_db)):
+    try:
+        logs = db.query(
+            models.ProjectSubtaskExecution,
+            models.SubTask.subtask_name,
+            models.SubTask.category,
+            models.SubTask.test_type
+        ).join(
+            models.SubTask,
+            models.ProjectSubtaskExecution.subtask_id == models.SubTask.id,
+            isouter=True
+        ).join(
+            models.ProjectExecution,
+            models.ProjectSubtaskExecution.execution_id == models.ProjectExecution.execution_id
+        ).filter(
+            models.ProjectExecution.task_assignment_id == task_id
+        ).order_by(
+            models.ProjectSubtaskExecution.subtask_start_time.asc()
+        ).all()
+
+        return [
+            {
+                "subtask_name": subtask_name,
+                "category": category,
+                "test_type": test_type,
+                "start_time": log.subtask_start_time.isoformat() if log.subtask_start_time else None,
+                "end_time": log.subtask_end_time.isoformat() if log.subtask_end_time else None,
+                "remarks": log.remarks,
+                "duration_hours": round(
+                    (log.subtask_end_time - log.subtask_start_time).total_seconds() / 3600, 4
+                ) if log.subtask_start_time and log.subtask_end_time else None
+            }
+            for log, subtask_name, category, test_type in logs
+        ]
+
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Error fetching logs: {str(e)}")
+
+
+@router.get("/tasks/{task_id}/status")
+def get_status(task_id: int, db: Session = Depends(get_db)):
+
+    execution = db.query(models.ProjectExecution).filter(
+        models.ProjectExecution.task_assignment_id == task_id
+    ).order_by(models.ProjectExecution.execution_id.desc()).first()
+
+    if not execution:
+        return {
+            "is_started": False,
+            "is_accepted": False,
+            "is_completed": False,
+            "execution_id": None
+        }
+
+    return {
+        "is_started": execution.end_time is None,
+        "is_accepted": execution.accept_time is not None,
+        "accept_time": execution.accept_time,
+        "execution_id": execution.execution_id
+    }
+
+
+@router.get("/projects/check/{project_id:path}")
+def check_project_exists(project_id: str, db: Session = Depends(get_db)):
+    project_id = project_id.strip()
+    
+    if not project_id:
+        return {"exists": False}
+
+    projects = db.query(models.Project).filter(
+        models.Project.project_id == project_id
+    ).all()
+
+    if projects:
+        project_list = []
+        for p in projects:
+            project_list.append({
+                "id": p.id,
+                "service": p.service,
+                "project_id": p.project_id,
+                "project_type": p.project_type,
+                "country": p.country,
+                "state": p.state,
+                "city": p.city,
+                "pickup_type": p.pickup_type,
+                "contact_person": p.contact_person,
+                "phone": p.phone,
+                "address": p.address,
+                "project_date": p.project_date.isoformat() if p.project_date else None,
+                "start_date": p.start_date.isoformat() if p.start_date else None,
+                "deadline": p.deadline.isoformat() if p.deadline else None,
+                "other_description": p.other_description,
+                "description": p.description,
+                "attachments": p.attachments,        # ← Must be real value from DB
+            })
+        
+        return {"exists": True, "projects": project_list}
+
+    return {"exists": False}
+# ====================== FULL UNASSIGNED PROJECTS (ALL COLUMNS) ======================
+
+# client 
+@router.get("/unassigned")
+def get_unassigned_projects(
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    """Returns ALL unassigned projects with FULL details from projects table"""
+    all_projects = db.query(models.Project).all()
+
+    unassigned = []
+    for p in all_projects:
+        # Check if already assigned
+        assigned = db.query(models.TaskAssignment).filter(
+            models.TaskAssignment.project_id == p.project_id
+        ).first()
+
+        if not assigned:
+            unassigned.append({
+                "id": p.id,
+                "service": getattr(p, "service", None),
+                "project_id": p.project_id,
+                "project_type": p.project_type,
+                "country": getattr(p, "country", None),
+                "state": getattr(p, "state", None),
+                "city": getattr(p, "city", None),
+                "no_of_days": getattr(p, "no_of_days", None),
+                "deadline": p.deadline,
+                "client_id": getattr(p, "client_id", None),
+                "pickup_type": getattr(p, "pickup_type", None),
+                "contact_person": getattr(p, "contact_person", None),
+                "phone": getattr(p, "phone", None),
+                "address": getattr(p, "address", None),
+                "project_date": p.project_date,
+                "start_date": p.start_date,
+                "description": getattr(p, "description", None),
+                "attachments": getattr(p, "attachments", None),
+                "other_description": getattr(p, "other_description", None),
+            })
+
+    return unassigned
+
+
+# ====================== FULL ASSIGNED TASKS (ALL COLUMNS) ======================
+@router.get("/task-assignments")
+def get_assigned_tasks(
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    """Returns ALL assigned tasks with FULL details from task_assignments table"""
+    if hasattr(current_user, "client_id"):
+        raise HTTPException(status_code=403, detail="Clients cannot view assigned tasks")
+
+    assignments = db.query(models.TaskAssignment).all()
+
+    result = []
+    for a in assignments:
+        result.append({
+            "id": a.id,
+            "project_id": a.project_id,
+            "engineer_id": a.engineer_id,
+            "engineer_name": a.engineer_name,
+            "test_rate": a.test_rate,
+            "return_mode": a.return_mode,
+            "return_address": a.return_address,
+            "return_contact": a.return_contact,
+            "return_mobile": a.return_mobile,
+            "return_email": a.return_email,
+            "additional_attachments": getattr(a, "additional_attachments", None),
+            "additional_notes": getattr(a, "additional_notes", None),
+            "assigned_at": getattr(a, "assigned_at", None),
+            "test_type": getattr(a, "test_type", None),
+        })
+
+    return result
+
+
+# ====================== NEW API FOR TASK MANAGE LIST (Add at the very end) ======================
+@router.get("/tasks/manage")
+def get_task_manage_list(
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    """Returns tasks categorized as Not Started, In Progress, Completed"""
+    if hasattr(current_user, "client_id"):
+        raise HTTPException(status_code=403, detail="Clients cannot view task management")
+
+    assignments = db.query(models.TaskAssignment).all()
+
+    not_started = []
+    in_progress = []
+    completed = []
+
+    for task in assignments:
+        # Get all subtasks linked to this task
+        links = db.query(models.task_assignment_subtasks).filter(
+            models.task_assignment_subtasks.c.assignment_id == task.id
+        ).all()
+        subtask_ids = [link.subtask_id for link in links]
+
+        if not subtask_ids:
+            # No subtasks → Not Started
+            not_started.append({
+                "id": task.id,
+                "project_id": task.project_id,
+                "engineer_name": task.engineer_name,
+                "test_rate": task.test_rate,
+                "return_mode": task.return_mode,
+                "assigned_at": getattr(task, "assigned_at", None),
+            })
+            continue
+
+        # Get all subtask execution records
+        sub_execs = db.query(models.ProjectSubtaskExecution).filter(
+            models.ProjectSubtaskExecution.subtask_id.in_(subtask_ids)
+        ).all()
+
+        total_subtasks = len(subtask_ids)
+        completed_subtasks = sum(1 for e in sub_execs if e.subtask_end_time is not None)
+
+        # Main execution record
+        execution = db.query(models.ProjectExecution).filter(
+            models.ProjectExecution.task_assignment_id == task.id
+        ).order_by(models.ProjectExecution.execution_id.desc()).first()
+
+        task_data = {
+            "id": task.id,
+            "project_id": task.project_id,
+            "engineer_name": task.engineer_name,
+            "test_rate": task.test_rate,
+            "return_mode": task.return_mode,
+            "assigned_at": getattr(task, "assigned_at", None),
+        }
+
+        # Logic: Completed only if ALL subtasks are completed
+        if total_subtasks > 0 and completed_subtasks >= total_subtasks:
+            completed.append(task_data)
+        elif completed_subtasks > 0 or (execution and execution.start_time):
+            in_progress.append(task_data)
+        else:
+            not_started.append(task_data)
+
+    return {
+        "not_started": not_started,
+        "in_progress": in_progress,
+        "completed": completed
+    }
+
+
+# @router.get("/tasks/{task_id}/report")
+# def get_task_report(
+#     task_id: int,
+#     db: Session = Depends(get_db),
+#     current_user = Depends(get_current_user)
+# ):
+#     try:
+#         if hasattr(current_user, "client_id"):
+#             raise HTTPException(status_code=403, detail="Clients cannot view reports")
+
+#         # 1. Basic Task
+#         task = db.query(models.TaskAssignment).filter(
+#             models.TaskAssignment.id == task_id
+#         ).first()
+
+#         if not task:
+#             raise HTTPException(status_code=404, detail="Task not found")
+
+#         # 2. Project Info
+#         project = db.query(models.Project).filter(
+#         models.Project.project_id == task.project_id
+# ).first()
+
+#         # 3. Client Info
+#         client = None
+#         if project and getattr(project, 'client_id', None):
+#             client = db.query(models.Client).filter(
+#                 models.Client.client_id == project.client_id
+#             ).first()
+
+#         # 4. Executions + Subtasks
+#         executions = db.query(models.ProjectExecution).filter(
+#             models.ProjectExecution.task_assignment_id == task_id
+#         ).order_by(models.ProjectExecution.execution_id.asc()).all()
+
+#         execution_ids = [e.execution_id for e in executions]
+#         subtask_execs = db.query(models.ProjectSubtaskExecution).filter(
+#             models.ProjectSubtaskExecution.execution_id.in_(execution_ids)
+#         ).all() if execution_ids else []
+
+#         # Subtask names
+#         subtask_ids = [se.subtask_id for se in subtask_execs if getattr(se, 'subtask_id', None)]
+#         subtask_dict = {}
+#         if subtask_ids:
+#             subtasks = db.query(models.SubTask).filter(
+#                 models.SubTask.id.in_(subtask_ids)
+#             ).all()
+#             subtask_dict = {s.id: s.subtask_name for s in subtasks}
+
+#         # Build report
+#         subtasks_report = []
+#         total_hours = 0.0
+
+#         for se in subtask_execs:
+#             duration_hours = None
+#             if se.subtask_start_time and se.subtask_end_time:
+#                 delta = se.subtask_end_time - se.subtask_start_time
+#                 duration_hours = round(delta.total_seconds() / 3600, 4)
+#                 total_hours += duration_hours
+
+#             subtasks_report.append({
+#                 "subtask_id": se.subtask_id,
+#                 "subtask_name": subtask_dict.get(se.subtask_id, "Unknown Subtask"),
+#                 "start_time": se.subtask_start_time.isoformat() if se.subtask_start_time else None,
+#                 "end_time": se.subtask_end_time.isoformat() if se.subtask_end_time else None,
+#                 "duration_hours": duration_hours,
+#                 "remarks": se.remarks
+#             })
+
+#         overall_start = min((e.start_time for e in executions if e.start_time), default=None)
+#         overall_end = max((e.end_time for e in executions if e.end_time), default=None)
+
+#         total_amount_inr = round(total_hours * (getattr(task, 'test_rate', 0) or 0), 2)
+#         total_amount_usd = round(total_amount_inr / 83.5, 2)
+
+#         return {
+#             "task_id": task.id,
+#             "project_id": task.project_id,
+#             "project_name": f"Project {task.project_id}",
+#             "service_id": getattr(project, 'service', None) if project else None,
+
+#             "project_start": getattr(project, 'project_date', None),
+#             "overall_start_time": overall_start.isoformat() if overall_start else None,
+#             "overall_end_time": overall_end.isoformat() if overall_end else None,
+#             "deadline": getattr(project, 'deadline', None),
+
+#             "client_name": getattr(client, 'client_name', None) if client else None,
+#             "client_code": getattr(client, 'client_code', None) if client else None,
+#             "username": getattr(client, 'username', None) if client else None,
+#             "city": getattr(client, 'city', None) if client else None,
+#             "state": getattr(client, 'state', None) if client else None,
+
+#             "engineer_name": task.engineer_name,
+#             "test_rate": getattr(task, 'test_rate', None),
+
+#             "total_working_hours": round(total_hours, 4),
+#             "total_amount": total_amount_inr,
+#             "total_amount_usd": total_amount_usd,
+
+#             "subtasks": subtasks_report,
+#         }
+
+#     except Exception as e:
+#         import traceback
+#         traceback.print_exc()
+#         raise HTTPException(status_code=500, detail=f"Server Error: {str(e)}")
+
+
+@router.get("/tasks/{task_id}/report")
+def get_task_report(
+    task_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user)
+):
+    try:
+        if hasattr(current_user, "client_id"):
+            raise HTTPException(status_code=403, detail="Clients cannot view reports")
+
+        task = db.query(models.TaskAssignment).filter(
+            models.TaskAssignment.id == task_id
+        ).first()
+        if not task:
+            raise HTTPException(status_code=404, detail="Task not found")
+
+        project = db.query(models.Project).filter(
+            models.Project.project_id == task.project_id
+        ).first()
+
+        client = None
+        if project and project.client_id:
+            client = db.query(models.Client).filter(
+                models.Client.client_id == project.client_id
+            ).first()
+
+        # Executions & Subtasks (Optimized with JOIN)
+        executions = db.query(models.ProjectExecution).filter(
+            models.ProjectExecution.task_assignment_id == task_id
+        ).order_by(models.ProjectExecution.execution_id.asc()).all()
+
+        subtask_execs = []
+        if executions:
+            execution_ids = [e.execution_id for e in executions]
+            subtask_execs = db.query(
+                models.ProjectSubtaskExecution,
+                models.SubTask.subtask_name
+            ).join(
+                models.SubTask,
+                models.ProjectSubtaskExecution.subtask_id == models.SubTask.id,
+                isouter=True
+            ).filter(
+                models.ProjectSubtaskExecution.execution_id.in_(execution_ids)
+            ).all()
+
+        # Calculate total hours
+        total_hours = 0.0
+        subtasks_report = []
+
+        for se, subtask_name in subtask_execs:
+            duration_hours = None
+            if se.subtask_start_time and se.subtask_end_time:
+                delta = se.subtask_end_time - se.subtask_start_time
+                duration_hours = round(delta.total_seconds() / 3600, 4)
+                total_hours += duration_hours
+
+            subtasks_report.append({
+                "subtask_id": se.subtask_id,
+                "subtask_name": subtask_name or "Unknown Subtask",
+                "start_time": se.subtask_start_time.isoformat() if se.subtask_start_time else None,
+                "end_time": se.subtask_end_time.isoformat() if se.subtask_end_time else None,
+                "duration_hours": duration_hours,
+                "remarks": getattr(se, 'remarks', None)
+            })
+
+        overall_start = min((e.start_time for e in executions if e.start_time), default=None)
+        overall_end = max((e.end_time for e in executions if e.end_time), default=None)
+
+        # ==================== NEW BILLING LOGIC ====================
+        if total_hours <= 4:
+            total_billed_days = 0.5
+        elif total_hours <= 8:
+            total_billed_days = 1.0
+        else:
+            total_billed_days = round(total_hours / 8, 2)   # Pro-rate above 8 hours
+
+        rate_per_day = getattr(task, 'test_rate', 0) or 0   # Assuming test_rate is now daily rate
+        total_amount = round(total_billed_days * rate_per_day, 2)
+
+        return {
+            "task_id": task.id,
+            "project_id": task.project_id,
+            "project_name": getattr(project, 'project_name', f"Project {task.project_id}"),
+            "client_name": getattr(client, 'client_name', None),
+            "engineer_name": task.engineer_name,
+            "test_rate": rate_per_day,                    # Daily rate
+            "total_working_hours": round(total_hours, 4),
+            "total_billed_days": total_billed_days,
+            "total_amount": total_amount,
+            "overall_start_time": overall_start.isoformat() if overall_start else None,
+            "overall_end_time": overall_end.isoformat() if overall_end else None,
+            "subtasks": subtasks_report,
+            "subtasks_count": len(subtasks_report)
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Server Error: {str(e)}")
+    
+# ==================== SIMPLE CLIENT REPORT ENDPOINT ====================
+@router.get("/client-projects/{project_id:path}/report")
+def get_client_project_report(
+    project_id: str,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user)
+):
+    print(f"[CLIENT REPORT] Received request for project_id: '{project_id}'")
+
+    try:
+        if not hasattr(current_user, "client_id") or not current_user.client_id:
+            raise HTTPException(status_code=403, detail="Client access only")
+
+        project = db.query(models.Project).filter(
+            models.Project.project_id == project_id,
+            models.Project.client_id == current_user.client_id
+        ).first()
+
+        if not project:
+            raise HTTPException(status_code=404, detail=f"Project '{project_id}' not found or access denied")
+
+        tasks = db.query(models.TaskAssignment).filter(
+            models.TaskAssignment.project_id == project_id
+        ).all()
+
+        is_assigned = len(tasks) > 0
+
+        total_working_hours = 0.0
+        all_subtasks = []
+
+        for task in tasks:
+            executions = db.query(models.ProjectExecution).filter(
+                models.ProjectExecution.task_assignment_id == task.id
+            ).all()
+
+            execution_ids = [e.execution_id for e in executions if getattr(e, 'execution_id', None)]
+
+            if execution_ids:
+                subtask_execs = db.query(
+                    models.ProjectSubtaskExecution,
+                    models.SubTask.subtask_name
+                ).join(
+                    models.SubTask,
+                    models.ProjectSubtaskExecution.subtask_id == models.SubTask.id,
+                    isouter=True
+                ).filter(
+                    models.ProjectSubtaskExecution.execution_id.in_(execution_ids)
+                ).all()
+
+                for se, subtask_name in subtask_execs:
+                    duration_hours = None
+                    if se.subtask_start_time and se.subtask_end_time:
+                        delta = se.subtask_end_time - se.subtask_start_time
+                        duration_hours = round(delta.total_seconds() / 3600, 4)
+                        total_working_hours += duration_hours
+
+                    all_subtasks.append({
+                        "subtask_name": subtask_name or "Untitled",
+                        "start_time": se.subtask_start_time.isoformat() if se.subtask_start_time else None,
+                        "end_time": se.subtask_end_time.isoformat() if se.subtask_end_time else "In Progress",
+                        "duration_hours": duration_hours,
+                        "remarks": getattr(se, 'remarks', None)
+                    })
+
+        # ====================== BILLING LOGIC - Pure Proportional ======================
+        total_working_hours = round(total_working_hours, 4)
+        total_billed_days = 0.0
+        rate = 0.0
+        total_amount = 0.0
+
+        if is_assigned and total_working_hours > 0:
+            rate = getattr(tasks[0], 'test_rate', 0) if tasks else 0
+
+            if total_working_hours <= 4:
+                total_billed_days = round((total_working_hours / 4) * 0.5, 4)
+            else:
+                total_billed_days = 1.0 + round((total_working_hours - 4) / 8, 4)
+
+            total_amount = round(total_billed_days * rate, 2)
+
+        # Return response
+        return {
+            "project_id": project.project_id,
+            "project_name": getattr(project, "project_name", "N/A"),
+            "project_type": getattr(project, "project_type", None),
+            "service": getattr(project, "service", None),
+            "client_name": getattr(project, "client_name", None),
+            
+            "is_assigned": is_assigned,
+            "assigned_to_engineer": (
+                tasks[0].engineer.name 
+                if is_assigned and tasks and hasattr(tasks[0], 'engineer') and hasattr(tasks[0].engineer, 'name') 
+                else None
+            ),
+            
+            "total_working_hours": total_working_hours,
+            "total_billed_days": total_billed_days,
+            "total_amount": total_amount,
+            "rate_used": rate,
+            
+            "subtasks": all_subtasks,
+            "subtasks_count": len(all_subtasks),
+            "message": None if is_assigned else "This project has not been assigned to any engineer yet."
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail="Server error")

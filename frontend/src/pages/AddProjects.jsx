@@ -1,0 +1,1452 @@
+// // import { useState, useEffect, useRef, useCallback } from "react";
+// // import EditorJS from "@editorjs/editorjs";
+// // import Header from "@editorjs/header";
+// // import List from "@editorjs/list";
+// // import Paragraph from "@editorjs/paragraph";
+// // import axios from "axios";
+
+// // import { CountrySelect } from "react-country-state-city";
+// // import "react-country-state-city/dist/react-country-state-city.css";
+
+// // import { usePopup } from "../utils/PopupContext";
+// // import { useNavigate } from "react-router-dom";
+// // import { CheckCircle, X, Upload, ChevronDown, ChevronUp, FileText, ExternalLink } from "lucide-react";
+
+// // function ProjectAdd() {
+// //   const API = "http://127.0.0.1:8000/api";
+// //   const today = new Date().toISOString().split("T")[0];
+
+// //   const { showPopup } = usePopup();
+// //   const navigate = useNavigate();
+
+// //   const [form, setForm] = useState({
+// //     project_id: "",
+// //     project_type: "test",
+// //     project_date: today,
+// //     start_date: "",
+// //     deadline: "",
+// //     pickup_type: "hand",
+// //     contact_person: "",
+// //     phone: "",
+// //     address: "",
+// //     country: null,
+// //     state: null,
+// //     city: null,
+// //     description: "",
+// //     attachments: [],
+// //     other_description: "",
+// //     service: "",
+// //   });
+
+// //   const [loading, setLoading] = useState(false);
+// //   const [fieldErrors, setFieldErrors] = useState({});
+// //   const [isValid, setIsValid] = useState(false);
+// //   const [touched, setTouched] = useState({});
+// //   const [submitted, setSubmitted] = useState(false);
+// //   const [filePreview, setFilePreview] = useState([]);
+
+// //   const [existingProjects, setExistingProjects] = useState([]);
+// //   const [checkingProjectId, setCheckingProjectId] = useState(false);
+// //   const [showExistingDetails, setShowExistingDetails] = useState(false);
+
+// //   const editorRef = useRef(null);
+// //   const debounceTimerRef = useRef(null);
+
+// //   const getFinancialYear = () => {
+// //     const date = new Date();
+// //     const year = date.getFullYear();
+// //     const month = date.getMonth() + 1;
+// //     if (month >= 4) {
+// //       return `${year}-${(year + 1).toString().slice(2)}`;
+// //     } else {
+// //       return `${year - 1}-${year.toString().slice(2)}`;
+// //     }
+// //   };
+
+// //   const generateServiceNumber = async (type) => {
+// //     const fy = getFinancialYear();
+// //     const prefix = type === "test" ? "FT" : type === "retest" ? "RT" : "OT";
+
+// //     try {
+// //       const token = localStorage.getItem("token");
+// //       const res = await axios.get(`${API}/projects`, {
+// //         headers: { Authorization: `Bearer ${token}` }
+// //       });
+
+// //       const relevant = res.data
+// //         .map(p => p.service)
+// //         .filter(s => s && s.includes(`TS/${fy}/${prefix}`));
+
+// //       if (relevant.length === 0) return `TS/${fy}/${prefix}0001`;
+
+// //       let maxNum = 0;
+// //       relevant.forEach(s => {
+// //         const match = s.match(/(\d{4})$/);
+// //         if (match) {
+// //           const num = parseInt(match[1]);
+// //           if (num > maxNum) maxNum = num;
+// //         }
+// //       });
+
+// //       const nextNum = (maxNum + 1).toString().padStart(4, '0');
+// //       return `TS/${fy}/${prefix}${nextNum}`;
+
+// //     } catch (err) {
+// //       console.error(err);
+// //       return `TS/${fy}/${prefix}0001`;
+// //     }
+// //   };
+
+// //   const validateForm = () => {
+// //     const errors = {};
+// //     if (!form.project_id?.trim()) errors.project_id = "Project Title is required";
+// //     if (!form.project_type) errors.project_type = "Project type is required";
+// //     if (!form.country) errors.country = "Country is required";
+// //     if (!form.contact_person?.trim()) errors.contact_person = "Contact person is required";
+// //     if (!form.phone) errors.phone = "Phone is required";
+// //     else if (!/^\d{10}$/.test(form.phone)) errors.phone = "Phone must be exactly 10 digits";
+// //     if (!form.address?.trim()) errors.address = "Address is required";
+
+// //     if (form.project_type === "other" && !form.other_description?.trim()) {
+// //       errors.other_description = "Other description is required";
+// //     }
+
+// //     if (form.start_date && form.deadline) {
+// //       if (new Date(form.deadline) <= new Date(form.start_date))
+// //         errors.deadline = "Deadline must be after start date";
+// //     }
+
+// //     setFieldErrors(errors);
+// //     return Object.keys(errors).length === 0;
+// //   };
+
+// //   const checkExistingProject = useCallback(async (projectId) => {
+// //     if (!projectId?.trim()) {
+// //       setExistingProjects([]);
+// //       setShowExistingDetails(false);
+// //       return;
+// //     }
+// //     setCheckingProjectId(true);
+// //     try {
+// //       const token = localStorage.getItem("token");
+// //       const res = await axios.get(
+// //         `${API}/projects/check/${encodeURIComponent(projectId.trim())}`,
+// //         { headers: { Authorization: `Bearer ${token}` } }
+// //       );
+// //       if (res.data?.exists) {
+// //         setExistingProjects(res.data.projects || []);
+// //         setShowExistingDetails(true);
+// //       } else {
+// //         setExistingProjects([]);
+// //         setShowExistingDetails(false);
+// //       }
+// //     } catch (err) {
+// //       console.error(err);
+// //       setExistingProjects([]);
+// //       setShowExistingDetails(false);
+// //     } finally {
+// //       setCheckingProjectId(false);
+// //     }
+// //   }, [API]);
+
+// //   useEffect(() => {
+// //     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+// //     debounceTimerRef.current = setTimeout(() => checkExistingProject(form.project_id), 600);
+// //     return () => clearTimeout(debounceTimerRef.current);
+// //   }, [form.project_id, checkExistingProject]);
+
+// //   // Auto-generate service number
+// //   useEffect(() => {
+// //     const generate = async () => {
+// //       const newService = await generateServiceNumber(form.project_type);
+// //       setForm(prev => ({ ...prev, service: newService }));
+// //     };
+// //     generate();
+// //   }, [form.project_type]);
+
+// //   // EditorJS
+// //   useEffect(() => {
+// //     if (!editorRef.current) {
+// //       const editor = new EditorJS({
+// //         holder: "editorjs",
+// //         autofocus: true,
+// //         tools: { header: Header, list: List, paragraph: Paragraph },
+// //         async onChange(api) {
+// //           const data = await api.saver.save();
+// //           setForm(prev => ({ ...prev, description: JSON.stringify(data) }));
+// //         },
+// //       });
+// //       editorRef.current = editor;
+// //     }
+// //     return () => {
+// //       if (editorRef.current) {
+// //         editorRef.current.destroy();
+// //         editorRef.current = null;
+// //       }
+// //     };
+// //   }, []);
+
+// //   useEffect(() => setIsValid(validateForm()), [form]);
+
+// //   const showError = (key) => (touched[key] || submitted) && fieldErrors[key];
+
+// //   const handleFileChange = (e) => {
+// //     const selectedFiles = Array.from(e.target.files);
+// //     setForm(prev => ({ ...prev, attachments: [...prev.attachments, ...selectedFiles] }));
+
+// //     const newPreviews = selectedFiles.map(file => ({
+// //       name: file.name,
+// //       size: (file.size / 1024).toFixed(1) + " KB"
+// //     }));
+// //     setFilePreview(prev => [...prev, ...newPreviews]);
+// //   };
+
+// //   const removeFile = (index) => {
+// //     setForm(prev => ({
+// //       ...prev,
+// //       attachments: prev.attachments.filter((_, i) => i !== index)
+// //     }));
+// //     setFilePreview(prev => prev.filter((_, i) => i !== index));
+// //   };
+
+// //   const openFile = (filePath) => {
+// //     if (!filePath) return alert("No file path available");
+// //     const fileName = filePath.split(/[/\\]/).pop();
+// //     window.open(`http://127.0.0.1:8000/Documents/${fileName}`, '_blank');
+// //   };
+
+// //   const getDescriptionText = (desc) => {
+// //     if (!desc) return "No description provided.";
+// //     let text = desc;
+// //     if (typeof desc === "string" && desc.trim().startsWith("{")) {
+// //       try {
+// //         const parsed = JSON.parse(desc);
+// //         if (parsed.blocks) {
+// //           text = parsed.blocks.map(b => b.data?.text || "").join("\n\n");
+// //         }
+// //       } catch (e) {}
+// //     }
+// //     return text.replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").trim() || "No description provided.";
+// //   };
+
+// //   const submit = async () => {
+// //     setSubmitted(true);
+// //     const currentToken = localStorage.getItem("token");
+// //     if (!currentToken) {
+// //       showPopup("Please login first", { type: "warning" });
+// //       return;
+// //     }
+// //     if (!validateForm()) {
+// //       showPopup("Please fix the highlighted errors", { type: "error" });
+// //       return;
+// //     }
+
+// //     setLoading(true);
+// //     try {
+// //       const payload = new FormData();
+// //       payload.append("project_id", form.project_id.trim());
+// //       payload.append("project_type", form.project_type);
+// //       payload.append("project_date", form.project_date || "");
+// //       payload.append("start_date", form.start_date || "");
+// //       payload.append("deadline", form.deadline || "");
+// //       payload.append("pickup_type", form.pickup_type);
+// //       payload.append("contact_person", form.contact_person.trim());
+// //       payload.append("phone", form.phone);
+// //       payload.append("address", form.address || "");
+// //       payload.append("country", form.country?.name || "");
+// //       payload.append("state", form.state?.name || "");
+// //       payload.append("city", form.city?.name || "");
+// //       payload.append("description", form.description || "");
+// //       payload.append("service", form.service);
+// //       payload.append("other_description", form.other_description || "");
+
+// //       form.attachments.forEach(file => payload.append("attachments", file));
+
+// //       await axios.post(`${API}/projects`, payload, {
+// //         headers: {
+// //           Authorization: `Bearer ${currentToken}`,
+// //           "Content-Type": "multipart/form-data"
+// //         }
+// //       });
+
+// //       showPopup("Project created successfully", { type: "success" });
+// //       navigate("/project-list");
+// //     } catch (error) {
+// //       if (error.response?.status === 401) {
+// //         showPopup("Session expired. Please login again.", { type: "warning" });
+// //         localStorage.removeItem("token");
+// //       } else {
+// //         showPopup(error.response?.data?.detail || "Failed to create project.", { type: "error" });
+// //       }
+// //     } finally {
+// //       setLoading(false);
+// //     }
+// //   };
+
+// //   const renderInput = (label, key, type = "text", disabled = false) => {
+// //     const err = showError(key);
+// //     const value = form[key];
+// //     return (
+// //       <div className="space-y-1">
+// //         <label className="text-sm font-medium text-gray-600">
+// //           {label} {key !== "service" && <span className="text-red-500">*</span>}
+// //         </label>
+// //         <input
+// //           type={type}
+// //           value={value || ""}
+// //           onChange={(e) => {
+// //             if (disabled) return;
+// //             let val = e.target.value;
+// //             if (key === "phone") val = val.replace(/\D/g, "");
+// //             setForm({ ...form, [key]: val });
+// //           }}
+// //           onBlur={() => !disabled && setTouched({ ...touched, [key]: true })}
+// //           className={`w-full px-3 py-2 rounded-lg border bg-gray-50 focus:ring-2
+// //             ${err ? "border-red-500 focus:ring-red-500" : "border-gray-300 focus:ring-blue-500"}
+// //             ${disabled ? "bg-gray-100 cursor-not-allowed" : ""}`}
+// //           disabled={disabled || loading}
+// //         />
+// //         {err && <p className="text-red-500 text-xs">{err}</p>}
+// //       </div>
+// //     );
+// //   };
+
+// //   return (
+// //       <div className="min-h-screen p-6 relative z-10 bg-transparent">
+// //       <div className="max-w-5xl mx-auto space-y-6">
+// //         <div className="bg-gradient-to-r from-blue-600 to-blue-400 text-white rounded-2xl p-6 shadow">
+// //           <h2 className="text-2xl font-semibold">Create New Project</h2>
+// //         </div>
+
+// //         <div className="bg-white rounded-2xl shadow p-6 space-y-6">
+// //           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+// //             {renderInput("Service Number", "service", "text", true)}
+
+// //             <div className="relative">
+// //               {renderInput("Project Title", "project_id")}
+// //               {checkingProjectId && (
+// //                 <div className="absolute right-3 top-9">
+// //                   <div className="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+// //                 </div>
+// //               )}
+// //             </div>
+
+// //             {/* Project Type */}
+// //             <div>
+// //               <label className="text-sm font-medium text-gray-600">
+// //                 Project Type <span className="text-red-500">*</span>
+// //               </label>
+// //               <select
+// //                 value={form.project_type}
+// //                 onChange={(e) => setForm({ ...form, project_type: e.target.value })}
+// //                 className="w-full px-3 py-2 rounded-lg border bg-gray-50 focus:ring-2 focus:ring-blue-500"
+// //                 disabled={loading}
+// //               >
+// //                 <option value="test">Field Test</option>
+// //                 <option value="retest">Retest</option>
+// //                 <option value="other">Other</option>
+// //               </select>
+// //             </div>
+
+// //             {/* Other Description - RIGHT AFTER PROJECT TYPE */}
+// //             {form.project_type === "other" && (
+// //               <div className="md:col-span-2">
+// //                 <label className="text-sm font-medium text-gray-600">
+// //                   Other Description <span className="text-red-500">*</span>
+// //                 </label>
+// //                 <textarea
+// //                   value={form.other_description}
+// //                   onChange={(e) => setForm({ ...form, other_description: e.target.value })}
+// //                   placeholder="Please describe the nature of this project..."
+// //                   className="w-full px-3 py-3 rounded-lg border bg-gray-50 focus:ring-2 focus:ring-blue-500"
+// //                   rows={4}
+// //                   disabled={loading}
+// //                 />
+// //                 {showError("other_description") && (
+// //                   <p className="text-red-500 text-xs mt-1">{fieldErrors.other_description}</p>
+// //                 )}
+// //               </div>
+// //             )}
+
+// //             {renderInput("Project Date", "project_date", "date")}
+// //             {renderInput("Start Date", "start_date", "date")}
+
+// //             <div>
+// //               {renderInput("Deadline", "deadline", "date")}
+// //               {showError("deadline") && <p className="text-red-500 text-xs">{fieldErrors.deadline}</p>}
+// //             </div>
+
+// //             <div>
+// //               <label className="text-sm font-medium text-gray-600">Country <span className="text-red-500">*</span></label>
+// //               <CountrySelect
+// //                 onChange={(country) => setForm({ ...form, country, city: null })}
+// //                 placeHolder="Select Country"
+// //                 disabled={loading}
+// //               />
+// //               {showError("country") && <p className="text-red-500 text-xs">{fieldErrors.country}</p>}
+// //             </div>
+
+// //             <div className="space-y-1">
+// //               <label className="text-sm font-medium text-gray-600">City (Optional)</label>
+// //               <input
+// //                 type="text"
+// //                 placeholder="Enter City"
+// //                 value={form.city?.name || ""}
+// //                 onChange={(e) => setForm({ ...form, city: e.target.value ? { name: e.target.value } : null })}
+// //                 className="w-full px-3 py-2 rounded-lg border bg-gray-50 focus:ring-2 focus:ring-blue-500"
+// //                 disabled={!form.country || loading}
+// //               />
+// //             </div>
+
+// //             <div>
+// //               <label className="text-sm font-medium text-gray-600">Pickup Type</label>
+// //               <select
+// //                 value={form.pickup_type}
+// //                 onChange={(e) => setForm({ ...form, pickup_type: e.target.value })}
+// //                 className="w-full px-3 py-2 rounded-lg border bg-gray-50"
+// //                 disabled={loading}
+// //               >
+// //                 <option value="hand">By Hand</option>
+// //                 <option value="courier">Courier</option>
+// //               </select>
+// //             </div>
+// //           </div>
+
+// //           {/* Rest of the form */}
+// //           <div className="grid grid-cols-1 md:grid-cols-2 gap-5 border-t pt-5">
+// //             {renderInput("Contact Person Name", "contact_person")}
+// //             {renderInput("Phone", "phone")}
+
+// //             <div className="md:col-span-2">
+// //               <label className="text-sm font-medium text-gray-600">
+// //                 Address <span className="text-red-500">*</span>
+// //               </label>
+// //               <textarea
+// //                 value={form.address}
+// //                 onChange={(e) => setForm({ ...form, address: e.target.value })}
+// //                 className="w-full px-3 py-2 rounded-lg border bg-gray-50"
+// //                 rows={3}
+// //                 disabled={loading}
+// //               />
+// //               {showError("address") && <p className="text-red-500 text-xs">{fieldErrors.address}</p>}
+// //             </div>
+// //           </div>
+
+// //           {/* Existing Projects Warning */}
+// //           {existingProjects.length > 0 && (
+// //             <div className="border border-gray-200 rounded-xl overflow-hidden mt-6">
+// //               <button
+// //                 onClick={() => setShowExistingDetails(!showExistingDetails)}
+// //                 className="w-full px-5 py-4 flex items-center justify-between bg-gray-50 hover:bg-gray-100 transition-all text-left font-medium"
+// //               >
+// //                 <div className="flex items-center gap-3">
+// //                   <CheckCircle className="w-5 h-5 text-emerald-600" />
+// //                   Found {existingProjects.length} Existing Project{existingProjects.length > 1 ? "s" : ""} with this ID
+// //                 </div>
+// //                 {showExistingDetails ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
+// //               </button>
+
+// //               {showExistingDetails && (
+// //                 <div className="p-6 bg-white border-t space-y-8">
+// //                   {existingProjects.map((proj, index) => (
+// //                     <div key={index} className="border border-gray-100 rounded-lg p-6 bg-gray-50">
+// //                       <h4 className="font-semibold text-lg mb-4">
+// //                         Existing Project #{index + 1}: <span className="text-emerald-700">{proj.project_id}</span>
+// //                       </h4>
+// //                       {/* ... existing project details ... */}
+// //                     </div>
+// //                   ))}
+// //                 </div>
+// //               )}
+// //             </div>
+// //           )}
+
+// //           {/* Description Editor */}
+// //           <div className="bg-white rounded-2xl shadow p-6 mt-6">
+// //             <label className="text-sm font-medium text-gray-600 block mb-2">
+// //               Description <span className="text-red-500">*</span>
+// //             </label>
+// //             <div id="editorjs" className="border rounded-lg bg-white p-4 min-h-[200px]"></div>
+// //           </div>
+
+// //           {/* Attachments */}
+// //           <div className="bg-white rounded-2xl shadow p-6">
+// //             <label className="text-sm font-medium text-gray-600 block mb-3 flex items-center gap-2">
+// //               <Upload className="w-5 h-5" />
+// //               Attachments (Multiple files allowed)
+// //             </label>
+// //             <label className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-gray-300 rounded-xl cursor-pointer hover:border-blue-400 transition">
+// //               <Upload className="w-10 h-10 text-gray-400 mb-2" />
+// //               <span className="text-sm text-gray-600">Click to upload files</span>
+// //               <input type="file" multiple onChange={handleFileChange} className="hidden" disabled={loading} />
+// //             </label>
+
+// //             {filePreview.length > 0 && (
+// //               <div className="mt-4 space-y-2">
+// //                 <p className="text-sm font-medium text-gray-700">Selected Files ({filePreview.length})</p>
+// //                 {filePreview.map((file, index) => (
+// //                   <div key={index} className="flex items-center justify-between bg-gray-50 p-3 rounded-lg border">
+// //                     <div className="flex items-center gap-3">
+// //                       <Upload className="w-5 h-5 text-blue-600" />
+// //                       <div>
+// //                         <p className="text-sm font-medium truncate max-w-xs">{file.name}</p>
+// //                         <p className="text-xs text-gray-500">{file.size}</p>
+// //                       </div>
+// //                     </div>
+// //                     <button onClick={() => removeFile(index)} className="text-red-500 hover:bg-red-100 p-1.5 rounded-full transition">
+// //                       <X className="w-5 h-5" />
+// //                     </button>
+// //                   </div>
+// //                 ))}
+// //               </div>
+// //             )}
+// //           </div>
+
+// //           <div className="bg-white rounded-2xl shadow p-4 flex justify-end">
+// //             <button
+// //               onClick={submit}
+// //               disabled={loading || !isValid}
+// //               className={`px-8 py-2.5 rounded-lg text-white transition
+// //                 ${loading || !isValid ? "bg-blue-400 cursor-not-allowed" : "bg-blue-600 hover:bg-blue-700"}`}
+// //             >
+// //               {loading ? "Creating Project..." : "Create Project"}
+// //             </button>
+// //           </div>
+// //         </div>
+// //       </div>
+// //     </div>
+// //   );
+// // }
+
+// // export default ProjectAdd;
+// import { useState, useEffect, useRef, useCallback } from "react";
+// import EditorJS from "@editorjs/editorjs";
+// import Header from "@editorjs/header";
+// import List from "@editorjs/list";
+// import Paragraph from "@editorjs/paragraph";
+// import axios from "axios";
+
+// import { CountrySelect } from "react-country-state-city";
+// import "react-country-state-city/dist/react-country-state-city.css";
+
+// import { usePopup } from "../utils/PopupContext";
+// import { useNavigate } from "react-router-dom";
+// import { CheckCircle, X, Upload, ChevronDown, ChevronUp } from "lucide-react";
+
+// function ProjectAdd() {
+//   const API = "/api";
+//   const today = new Date().toISOString().split("T")[0];
+
+//   const { showPopup } = usePopup();
+//   const navigate = useNavigate();
+
+//   const [form, setForm] = useState({
+//     project_id: "",
+//     project_type: "test",
+//     project_date: today,
+//     start_date: "",
+//     deadline: "",
+//     pickup_type: "hand",
+//     contact_person: "",
+//     phone: "",
+//     address: "",
+//     country: null,
+//     state: null,
+//     city: null,
+//     description: "",
+//     attachments: [],
+//     other_description: "",
+//     service: "",
+//   });
+
+//   const [loading, setLoading] = useState(false);
+//   const [fieldErrors, setFieldErrors] = useState({});
+//   const [isValid, setIsValid] = useState(false);
+//   const [touched, setTouched] = useState({});
+//   const [submitted, setSubmitted] = useState(false);
+//   const [filePreview, setFilePreview] = useState([]);
+
+//   const [existingProjects, setExistingProjects] = useState([]);
+//   const [checkingProjectId, setCheckingProjectId] = useState(false);
+//   const [showExistingDetails, setShowExistingDetails] = useState(false);
+
+//   const editorRef = useRef(null);
+//   const debounceTimerRef = useRef(null);
+
+//   // Financial Year
+//   const getFinancialYear = () => {
+//     const date = new Date();
+//     const year = date.getFullYear();
+//     const month = date.getMonth() + 1;
+//     return month >= 4 
+//       ? `${year}-${(year + 1).toString().slice(2)}` 
+//       : `${year - 1}-${year.toString().slice(2)}`;
+//   };
+
+//   const generateServiceNumber = async (type) => {
+//     const fy = getFinancialYear();
+//     const prefix = type === "test" ? "FT" : type === "retest" ? "RT" : "OT";
+
+//     try {
+//       const token = localStorage.getItem("token");
+//       const res = await axios.get(`${API}/projects`, {
+//         headers: { Authorization: `Bearer ${token}` }
+//       });
+
+//       const relevant = res.data
+//         .map(p => p.service)
+//         .filter(s => s && s.includes(`TS/${fy}/${prefix}`));
+
+//       if (relevant.length === 0) return `TS/${fy}/${prefix}0001`;
+
+//       let maxNum = 0;
+//       relevant.forEach(s => {
+//         const match = s.match(/(\d{4})$/);
+//         if (match) maxNum = Math.max(maxNum, parseInt(match[1]));
+//       });
+
+//       const nextNum = (maxNum + 1).toString().padStart(4, '0');
+//       return `TS/${fy}/${prefix}${nextNum}`;
+//     } catch (err) {
+//       console.error(err);
+//       return `TS/${fy}/${prefix}0001`;
+//     }
+//   };
+
+//   const validateForm = () => {
+//     const errors = {};
+//     if (!form.project_id?.trim()) errors.project_id = "Project Title is required";
+//     if (!form.project_type) errors.project_type = "Project type is required";
+//     if (!form.country) errors.country = "Country is required";
+//     if (!form.contact_person?.trim()) errors.contact_person = "Contact person is required";
+//     if (!form.phone) errors.phone = "Phone number is required";
+//     else if (!/^\+?\d{10,15}$/.test(form.phone)) errors.phone = "Invalid phone (e.g. +919876543210)";
+
+//     if (!form.address?.trim()) errors.address = "Address is required";
+
+//     if (form.project_type === "other" && !form.other_description?.trim()) {
+//       errors.other_description = "Other description is required";
+//     }
+
+//     if (form.start_date && form.deadline) {
+//       if (new Date(form.deadline) <= new Date(form.start_date))
+//         errors.deadline = "Deadline must be after start date";
+//     }
+
+//     setFieldErrors(errors);
+//     return Object.keys(errors).length === 0;
+//   };
+
+//   const checkExistingProject = useCallback(async (projectId) => {
+//     if (!projectId?.trim()) {
+//       setExistingProjects([]);
+//       setShowExistingDetails(false);
+//       return;
+//     }
+//     setCheckingProjectId(true);
+//     try {
+//       const token = localStorage.getItem("token");
+//       const res = await axios.get(
+//         `${API}/projects/check/${encodeURIComponent(projectId.trim())}`,
+//         { headers: { Authorization: `Bearer ${token}` } }
+//       );
+//       if (res.data?.exists) {
+//         setExistingProjects(res.data.projects || []);
+//         setShowExistingDetails(true);
+//       } else {
+//         setExistingProjects([]);
+//         setShowExistingDetails(false);
+//       }
+//     } catch (err) {
+//       console.error(err);
+//       setExistingProjects([]);
+//       setShowExistingDetails(false);
+//     } finally {
+//       setCheckingProjectId(false);
+//     }
+//   }, [API]);
+
+//   useEffect(() => {
+//     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+//     debounceTimerRef.current = setTimeout(() => checkExistingProject(form.project_id), 600);
+//     return () => clearTimeout(debounceTimerRef.current);
+//   }, [form.project_id, checkExistingProject]);
+
+//   // Auto-generate service number
+//   useEffect(() => {
+//     const generate = async () => {
+//       const newService = await generateServiceNumber(form.project_type);
+//       setForm(prev => ({ ...prev, service: newService }));
+//     };
+//     generate();
+//   }, [form.project_type]);
+
+//   // EditorJS - Safe Initialization
+//   useEffect(() => {
+//     const initEditor = async () => {
+//       if (editorRef.current) return;
+
+//       try {
+//         const editor = new EditorJS({
+//           holder: "editorjs",
+//           autofocus: true,
+//           tools: {
+//             header: Header,
+//             list: List,
+//             paragraph: Paragraph,
+//           },
+//           async onChange(api) {
+//             const data = await api.saver.save();
+//             setForm(prev => ({ ...prev, description: JSON.stringify(data) }));
+//           },
+//         });
+//         editorRef.current = editor;
+//       } catch (err) {
+//         console.error("EditorJS init error:", err);
+//       }
+//     };
+
+//     // Small delay to ensure DOM is ready
+//     const timer = setTimeout(initEditor, 100);
+
+//     return () => {
+//       clearTimeout(timer);
+//       if (editorRef.current) {
+//         editorRef.current.destroy();
+//         editorRef.current = null;
+//       }
+//     };
+//   }, []);
+
+//   useEffect(() => setIsValid(validateForm()), [form]);
+
+//   const showError = (key) => (touched[key] || submitted) && fieldErrors[key];
+
+//   const handleFileChange = (e) => {
+//     const selectedFiles = Array.from(e.target.files);
+//     setForm(prev => ({ ...prev, attachments: [...prev.attachments, ...selectedFiles] }));
+
+//     const newPreviews = selectedFiles.map(file => ({
+//       name: file.name,
+//       size: (file.size / 1024).toFixed(1) + " KB"
+//     }));
+//     setFilePreview(prev => [...prev, ...newPreviews]);
+//   };
+
+//   const removeFile = (index) => {
+//     setForm(prev => ({
+//       ...prev,
+//       attachments: prev.attachments.filter((_, i) => i !== index)
+//     }));
+//     setFilePreview(prev => prev.filter((_, i) => i !== index));
+//   };
+
+//   const submit = async () => {
+//     setSubmitted(true);
+//     if (!validateForm()) {
+//       showPopup("Please fix the highlighted errors", { type: "error" });
+//       return;
+//     }
+
+//     setLoading(true);
+//     try {
+//       const payload = new FormData();
+//       payload.append("project_id", form.project_id.trim());
+//       payload.append("project_type", form.project_type);
+//       payload.append("project_date", form.project_date || "");
+//       payload.append("start_date", form.start_date || "");
+//       payload.append("deadline", form.deadline || "");
+//       payload.append("pickup_type", form.pickup_type);
+//       payload.append("contact_person", form.contact_person.trim());
+//       payload.append("phone", form.phone);
+//       payload.append("address", form.address || "");
+//       payload.append("country", form.country?.name || "");
+//       payload.append("state", form.state?.name || "");
+//       payload.append("city", form.city?.name || "");
+//       payload.append("description", form.description || "");
+//       payload.append("service", form.service);
+//       payload.append("other_description", form.other_description || "");
+
+//       form.attachments.forEach(file => payload.append("attachments", file));
+
+//       await axios.post(`${API}/projects`, payload, {
+//         headers: {
+//           Authorization: `Bearer ${localStorage.getItem("token")}`,
+//           "Content-Type": "multipart/form-data"
+//         }
+//       });
+
+//       showPopup("Project created successfully", { type: "success" });
+//       navigate("/project-list");
+//     } catch (error) {
+//       showPopup(error.response?.data?.detail || "Failed to create project.", { type: "error" });
+//     } finally {
+//       setLoading(false);
+//     }
+//   };
+
+//   const renderInput = (label, key, type = "text", disabled = false) => {
+//     const err = showError(key);
+//     return (
+//       <div className="space-y-1">
+//         <label className="text-sm font-medium text-gray-600">
+//           {label} {key !== "service" && <span className="text-red-500">*</span>}
+//         </label>
+//         <input
+//           type={type}
+//           value={form[key] || ""}
+//           onChange={(e) => {
+//             if (disabled) return;
+//             let val = e.target.value;
+//             if (key === "phone") val = val.replace(/[^+\d]/g, "").slice(0, 15);
+//             setForm({ ...form, [key]: val });
+//           }}
+//           onBlur={() => !disabled && setTouched({ ...touched, [key]: true })}
+//           className={`w-full px-3 py-2 rounded-lg border bg-gray-50 focus:ring-2
+//             ${err ? "border-red-500 focus:ring-red-500" : "border-gray-300 focus:ring-blue-500"}
+//             ${disabled ? "bg-gray-100 cursor-not-allowed" : ""}`}
+//           disabled={disabled || loading}
+//           placeholder={key === "phone" ? "+91 9876543210" : ""}
+//         />
+//         {err && <p className="text-red-500 text-xs">{err}</p>}
+//       </div>
+//     );
+//   };
+
+//   return (
+//     <div className="min-h-screen p-6 relative z-10 bg-transparent">
+//       <div className="max-w-5xl mx-auto space-y-6">
+//         <div className="bg-gradient-to-r from-blue-600 to-blue-400 text-white rounded-2xl p-6 shadow">
+//           <h2 className="text-2xl font-semibold">Create New Project</h2>
+//         </div>
+
+//         <div className="bg-white rounded-2xl shadow p-6 space-y-6">
+//           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+//             {renderInput("Service Number", "service", "text", true)}
+//             {renderInput("Project Title", "project_id")}
+
+//             <div>
+//               <label className="text-sm font-medium text-gray-600">
+//                 Project Type <span className="text-red-500">*</span>
+//               </label>
+//               <select
+//                 value={form.project_type}
+//                 onChange={(e) => setForm({ ...form, project_type: e.target.value })}
+//                 className="w-full px-3 py-2 rounded-lg border bg-gray-50 focus:ring-2 focus:ring-blue-500"
+//                 disabled={loading}
+//               >
+//                 <option value="test">Field Test</option>
+//                 <option value="retest">Retest</option>
+//                 <option value="other">Other</option>
+//               </select>
+//             </div>
+
+//             {form.project_type === "other" && (
+//               <div className="md:col-span-2">
+//                 <label className="text-sm font-medium text-gray-600">
+//                   Other Description <span className="text-red-500">*</span>
+//                 </label>
+//                 <textarea
+//                   value={form.other_description}
+//                   onChange={(e) => setForm({ ...form, other_description: e.target.value })}
+//                   placeholder="Please describe the nature of this project..."
+//                   className="w-full px-3 py-3 rounded-lg border bg-gray-50 focus:ring-2 focus:ring-blue-500"
+//                   rows={4}
+//                   disabled={loading}
+//                 />
+//                 {showError("other_description") && (
+//                   <p className="text-red-500 text-xs mt-1">{fieldErrors.other_description}</p>
+//                 )}
+//               </div>
+//             )}
+
+//             {renderInput("Project Date", "project_date", "date")}
+//             {renderInput("Start Date", "start_date", "date")}
+//             {renderInput("Deadline", "deadline", "date")}
+
+//             <div>
+//               <label className="text-sm font-medium text-gray-600">Country <span className="text-red-500">*</span></label>
+//               <CountrySelect
+//                 onChange={(country) => setForm({ ...form, country, city: null })}
+//                 placeHolder="Select Country"
+//                 disabled={loading}
+//               />
+//               {showError("country") && <p className="text-red-500 text-xs">{fieldErrors.country}</p>}
+//             </div>
+
+//             <div className="space-y-1">
+//               <label className="text-sm font-medium text-gray-600">City (Optional)</label>
+//               <input
+//                 type="text"
+//                 placeholder="Enter City"
+//                 value={form.city?.name || ""}
+//                 onChange={(e) => setForm({ ...form, city: e.target.value ? { name: e.target.value } : null })}
+//                 className="w-full px-3 py-2 rounded-lg border bg-gray-50 focus:ring-2 focus:ring-blue-500"
+//                 disabled={!form.country || loading}
+//               />
+//             </div>
+
+//             <div>
+//               <label className="text-sm font-medium text-gray-600">Pickup Type</label>
+//               <select
+//                 value={form.pickup_type}
+//                 onChange={(e) => setForm({ ...form, pickup_type: e.target.value })}
+//                 className="w-full px-3 py-2 rounded-lg border bg-gray-50"
+//                 disabled={loading}
+//               >
+//                 <option value="hand">By Hand</option>
+//                 <option value="courier">Courier</option>
+//               </select>
+//             </div>
+//           </div>
+
+//           <div className="grid grid-cols-1 md:grid-cols-2 gap-5 border-t pt-5">
+//             {renderInput("Contact Person Name", "contact_person")}
+//             {renderInput("Phone Number", "phone")}
+//           </div>
+
+//           <div className="md:col-span-2">
+//             <label className="text-sm font-medium text-gray-600">
+//               Address <span className="text-red-500">*</span>
+//             </label>
+//             <textarea
+//               value={form.address}
+//               onChange={(e) => setForm({ ...form, address: e.target.value })}
+//               className="w-full px-3 py-2 rounded-lg border bg-gray-50"
+//               rows={3}
+//               disabled={loading}
+//             />
+//             {showError("address") && <p className="text-red-500 text-xs">{fieldErrors.address}</p>}
+//           </div>
+
+//           {/* Description Editor - Guaranteed to exist */}
+//           <div className="bg-white rounded-2xl shadow p-6 mt-6">
+//             <label className="text-sm font-medium text-gray-600 block mb-2">
+//               Description <span className="text-red-500">*</span>
+//             </label>
+//             <div id="editorjs" className="border rounded-lg bg-white p-4 min-h-[220px]"></div>
+//           </div>
+
+//           {/* Attachments */}
+//           <div className="bg-white rounded-2xl shadow p-6">
+//             <label className="text-sm font-medium text-gray-600 block mb-3 flex items-center gap-2">
+//               <Upload className="w-5 h-5" />
+//               Attachments (Multiple files allowed)
+//             </label>
+//             <label className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-gray-300 rounded-xl cursor-pointer hover:border-blue-400 transition">
+//               <Upload className="w-10 h-10 text-gray-400 mb-2" />
+//               <span className="text-sm text-gray-600">Click to upload files</span>
+//               <input type="file" multiple onChange={handleFileChange} className="hidden" disabled={loading} />
+//             </label>
+
+//             {filePreview.length > 0 && (
+//               <div className="mt-4 space-y-2">
+//                 {filePreview.map((file, index) => (
+//                   <div key={index} className="flex items-center justify-between bg-gray-50 p-3 rounded-lg border">
+//                     <div className="flex items-center gap-3">
+//                       <Upload className="w-5 h-5 text-blue-600" />
+//                       <div>
+//                         <p className="text-sm font-medium truncate max-w-xs">{file.name}</p>
+//                         <p className="text-xs text-gray-500">{file.size}</p>
+//                       </div>
+//                     </div>
+//                     <button onClick={() => removeFile(index)} className="text-red-500 hover:bg-red-100 p-1.5 rounded-full transition">
+//                       <X className="w-5 h-5" />
+//                     </button>
+//                   </div>
+//                 ))}
+//               </div>
+//             )}
+//           </div>
+
+//           <div className="bg-white rounded-2xl shadow p-4 flex justify-end">
+//             <button
+//               onClick={submit}
+//               disabled={loading || !isValid}
+//               className={`px-8 py-2.5 rounded-lg text-white transition
+//                 ${loading || !isValid ? "bg-blue-400 cursor-not-allowed" : "bg-blue-600 hover:bg-blue-700"}`}
+//             >
+//               {loading ? "Creating Project..." : "Create Project"}
+//             </button>
+//           </div>
+//         </div>
+//       </div>
+//     </div>
+//   );
+// }
+
+// export default ProjectAdd;
+
+
+import { useState, useEffect, useRef, useCallback } from "react";
+import EditorJS from "@editorjs/editorjs";
+import Header from "@editorjs/header";
+import List from "@editorjs/list";
+import Paragraph from "@editorjs/paragraph";
+import axios from "axios";
+
+import { CountrySelect } from "react-country-state-city";
+import "react-country-state-city/dist/react-country-state-city.css";
+
+import { usePopup } from "../utils/PopupContext";
+import { useNavigate } from "react-router-dom";
+import { CheckCircle, X, Upload, ChevronDown, ChevronUp } from "lucide-react";
+
+function ProjectAdd() {
+  const API = "/api";
+  const today = new Date().toISOString().split("T")[0];
+
+  const { showPopup } = usePopup();
+  const navigate = useNavigate();
+
+  const [form, setForm] = useState({
+    project_id: "",
+    project_type: "test",
+    project_date: today,
+    start_date: "",
+    deadline: "",
+    total_days_assigned: "",
+    pickup_type: "hand",
+    contact_person: "",
+    phone: "",
+    address: "",
+    country: null,
+    state: null,
+    city: null,
+    description: "",
+    attachments: [],
+    other_description: "",
+    service: "",
+  });
+
+  const [loading, setLoading] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [isValid, setIsValid] = useState(false);
+  const [touched, setTouched] = useState({});
+  const [submitted, setSubmitted] = useState(false);
+  const [filePreview, setFilePreview] = useState([]);
+
+  const [existingProjects, setExistingProjects] = useState([]);
+  const [checkingProjectId, setCheckingProjectId] = useState(false);
+  const [showExistingDetails, setShowExistingDetails] = useState(false);
+
+  const editorRef = useRef(null);
+  const debounceTimerRef = useRef(null);
+
+  // Financial Year
+  const getFinancialYear = () => {
+    const date = new Date();
+    const year = date.getFullYear();
+    const month = date.getMonth() + 1;
+    return month >= 4 
+      ? `${year}-${(year + 1).toString().slice(2)}` 
+      : `${year - 1}-${year.toString().slice(2)}`;
+  };
+
+  const generateServiceNumber = async (type) => {
+    const fy = getFinancialYear();
+    const prefix = type === "test" ? "FT" : type === "retest" ? "RT" : "OT";
+
+    try {
+      const token = localStorage.getItem("token");
+      const res = await axios.get(`${API}/projects`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+
+      const relevant = res.data
+        .map(p => p.service)
+        .filter(s => s && s.includes(`TS/${fy}/${prefix}`));
+
+      if (relevant.length === 0) return `TS/${fy}/${prefix}0001`;
+
+      let maxNum = 0;
+      relevant.forEach(s => {
+        const match = s.match(/(\d{4})$/);
+        if (match) maxNum = Math.max(maxNum, parseInt(match[1]));
+      });
+
+      const nextNum = (maxNum + 1).toString().padStart(4, '0');
+      return `TS/${fy}/${prefix}${nextNum}`;
+    } catch (err) {
+      console.error(err);
+      return `TS/${fy}/${prefix}0001`;
+    }
+  };
+
+  const validateForm = () => {
+    const errors = {};
+    if (!form.project_id?.trim()) errors.project_id = "Project Title is required";
+    if (!form.project_type) errors.project_type = "Project type is required";
+    if (!form.country) errors.country = "Country is required";
+    if (!form.contact_person?.trim()) errors.contact_person = "Contact person is required";
+    if (!form.phone) errors.phone = "Phone number is required";
+    else if (!/^\+?\d{10,15}$/.test(form.phone)) errors.phone = "Invalid phone (e.g. +919876543210)";
+
+    if (!form.address?.trim()) errors.address = "Address is required";
+
+    if (form.project_type === "other" && !form.other_description?.trim()) {
+      errors.other_description = "Other description is required";
+    }
+
+    if (form.start_date && form.deadline) {
+      if (new Date(form.deadline) <= new Date(form.start_date))
+        errors.deadline = "Deadline must be after start date";
+    }
+
+    setFieldErrors(errors);
+    return Object.keys(errors).length === 0;
+  };
+
+  const checkExistingProject = useCallback(async (projectId) => {
+    if (!projectId?.trim()) {
+      setExistingProjects([]);
+      setShowExistingDetails(false);
+      return;
+    }
+    setCheckingProjectId(true);
+    try {
+      const token = localStorage.getItem("token");
+      const res = await axios.get(
+        `${API}/projects/check/${encodeURIComponent(projectId.trim())}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (res.data?.exists) {
+        setExistingProjects(res.data.projects || []);
+        setShowExistingDetails(true);
+      } else {
+        setExistingProjects([]);
+        setShowExistingDetails(false);
+      }
+    } catch (err) {
+      console.error(err);
+      setExistingProjects([]);
+      setShowExistingDetails(false);
+    } finally {
+      setCheckingProjectId(false);
+    }
+  }, [API]);
+
+  useEffect(() => {
+    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    debounceTimerRef.current = setTimeout(() => checkExistingProject(form.project_id), 600);
+    return () => clearTimeout(debounceTimerRef.current);
+  }, [form.project_id, checkExistingProject]);
+
+  // Auto-generate service number
+  useEffect(() => {
+    const generate = async () => {
+      const newService = await generateServiceNumber(form.project_type);
+      setForm(prev => ({ ...prev, service: newService }));
+    };
+    generate();
+  }, [form.project_type]);
+
+  // EditorJS - Safe Initialization
+  useEffect(() => {
+    const initEditor = async () => {
+      if (editorRef.current) return;
+
+      try {
+        const editor = new EditorJS({
+          holder: "editorjs",
+          autofocus: true,
+          tools: {
+            header: Header,
+            list: List,
+            paragraph: Paragraph,
+          },
+          async onChange(api) {
+            const data = await api.saver.save();
+            setForm(prev => ({ ...prev, description: JSON.stringify(data) }));
+          },
+        });
+        editorRef.current = editor;
+      } catch (err) {
+        console.error("EditorJS init error:", err);
+      }
+    };
+
+    // Small delay to ensure DOM is ready
+    const timer = setTimeout(initEditor, 100);
+
+    return () => {
+      clearTimeout(timer);
+      if (editorRef.current) {
+        editorRef.current.destroy();
+        editorRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => setIsValid(validateForm()), [form]);
+
+  const showError = (key) => (touched[key] || submitted) && fieldErrors[key];
+
+  const handleFileChange = (e) => {
+    const selectedFiles = Array.from(e.target.files);
+    setForm(prev => ({ ...prev, attachments: [...prev.attachments, ...selectedFiles] }));
+
+    const newPreviews = selectedFiles.map(file => ({
+      name: file.name,
+      size: (file.size / 1024).toFixed(1) + " KB"
+    }));
+    setFilePreview(prev => [...prev, ...newPreviews]);
+  };
+
+  const removeFile = (index) => {
+    setForm(prev => ({
+      ...prev,
+      attachments: prev.attachments.filter((_, i) => i !== index)
+    }));
+    setFilePreview(prev => prev.filter((_, i) => i !== index));
+  };
+
+  const submit = async () => {
+    setSubmitted(true);
+    if (!validateForm()) {
+      showPopup("Please fix the highlighted errors", { type: "error" });
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const payload = new FormData();
+      payload.append("project_id", form.project_id.trim());
+      payload.append("project_type", form.project_type);
+      payload.append("project_date", form.project_date || "");
+      payload.append("start_date", form.start_date || "");
+      payload.append("deadline", form.deadline || "");
+      payload.append(
+  "total_days_assigned",
+  form.total_days_assigned || ""
+);
+      payload.append("pickup_type", form.pickup_type);
+      payload.append("contact_person", form.contact_person.trim());
+      payload.append("phone", form.phone);
+      payload.append("address", form.address || "");
+      payload.append("country", form.country?.name || "");
+      payload.append("state", form.state?.name || "");
+      payload.append("city", form.city?.name || "");
+      payload.append("description", form.description || "");
+      payload.append("service", form.service);
+      payload.append("other_description", form.other_description || "");
+
+      form.attachments.forEach(file => payload.append("attachments", file));
+
+      await axios.post(`${API}/projects`, payload, {
+        headers: {
+          Authorization: `Bearer ${localStorage.getItem("token")}`,
+          "Content-Type": "multipart/form-data"
+        }
+      });
+
+    // Replace your success block with this:
+showPopup("Project created successfully", { type: "success" });
+
+// Trigger refresh in TaskAssign if it's open
+window.dispatchEvent(new Event('project-created'));
+
+navigate("/project-list");   // or wherever you want
+    } catch (error) {
+      showPopup(error.response?.data?.detail || "Failed to create project.", { type: "error" });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const renderInput = (label, key, type = "text", disabled = false) => {
+    const err = showError(key);
+    return (
+      <div className="space-y-1">
+        <label className="text-sm font-medium text-gray-600">
+          {label} {key !== "service" && <span className="text-red-500">*</span>}
+        </label>
+        <input
+          type={type}
+          value={form[key] || ""}
+          onChange={(e) => {
+            if (disabled) return;
+            let val = e.target.value;
+            if (key === "phone") val = val.replace(/[^+\d]/g, "").slice(0, 15);
+            setForm({ ...form, [key]: val });
+          }}
+          onBlur={() => !disabled && setTouched({ ...touched, [key]: true })}
+          className={`w-full px-3 py-2 rounded-lg border bg-gray-50 focus:ring-2
+            ${err ? "border-red-500 focus:ring-red-500" : "border-gray-300 focus:ring-blue-500"}
+            ${disabled ? "bg-gray-100 cursor-not-allowed" : ""}`}
+          disabled={disabled || loading}
+          placeholder={key === "phone" ? "+91 9876543210" : ""}
+        /> {key === "phone" && (
+    <p className="text-xs text-gray-400 mt-1">
+      Add phone number with country code
+    </p>
+  )}
+        {err && <p className="text-red-500 text-xs">{err}</p>}
+      </div>
+    );
+  };
+
+  return (
+    <div className="min-h-screen p-6 relative z-10 bg-transparent">
+      <div className="max-w-5xl mx-auto space-y-6">
+        <div className="bg-gradient-to-r from-blue-600 to-blue-400 text-white rounded-2xl p-6 shadow">
+          <h2 className="text-2xl font-semibold">Create New Project</h2>
+        </div>
+
+        <div className="bg-white rounded-2xl shadow p-6 space-y-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {renderInput("Service Number", "service", "text", true)}
+            {renderInput("Project Title", "project_id")}
+
+            <div>
+              <label className="text-sm font-medium text-gray-600">
+                Project Type <span className="text-red-500">*</span>
+              </label>
+              <select
+                value={form.project_type}
+                onChange={(e) => setForm({ ...form, project_type: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border bg-gray-50 focus:ring-2 focus:ring-blue-500"
+                disabled={loading}
+              >
+                <option value="test">Field Test</option>
+                <option value="retest">Retest</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+
+            {form.project_type === "other" && (
+              <div className="md:col-span-2">
+                <label className="text-sm font-medium text-gray-600">
+                  Other Description <span className="text-red-500">*</span>
+                </label>
+                <textarea
+                  value={form.other_description}
+                  onChange={(e) => setForm({ ...form, other_description: e.target.value })}
+                  placeholder="Please describe the nature of this project..."
+                  className="w-full px-3 py-3 rounded-lg border bg-gray-50 focus:ring-2 focus:ring-blue-500"
+                  rows={4}
+                  disabled={loading}
+                />
+                {showError("other_description") && (
+                  <p className="text-red-500 text-xs mt-1">{fieldErrors.other_description}</p>
+                )}
+              </div>
+            )}
+
+            {renderInput("Project Date", "project_date", "date")}
+            {renderInput("Start Date", "start_date", "date")}
+            {renderInput("Deadline", "deadline", "date")}
+            {renderInput("Total Days Assigned", "total_days_assigned", "number")}
+
+            <div>
+              <label className="text-sm font-medium text-gray-600">Country <span className="text-red-500">*</span></label>
+              <CountrySelect
+                onChange={(country) => setForm({ ...form, country, city: null })}
+                placeHolder="Select Country"
+                disabled={loading}
+              />
+              {showError("country") && <p className="text-red-500 text-xs">{fieldErrors.country}</p>}
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-sm font-medium text-gray-600">City (Optional)</label>
+              <input
+                type="text"
+                placeholder="Enter City"
+                value={form.city?.name || ""}
+                onChange={(e) => setForm({ ...form, city: e.target.value ? { name: e.target.value } : null })}
+                className="w-full px-3 py-2 rounded-lg border bg-gray-50 focus:ring-2 focus:ring-blue-500"
+                disabled={!form.country || loading}
+              />
+            </div>
+
+            <div>
+              <label className="text-sm font-medium text-gray-600">Pickup Type</label>
+              <select
+                value={form.pickup_type}
+                onChange={(e) => setForm({ ...form, pickup_type: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border bg-gray-50"
+                disabled={loading}
+              >
+                <option value="hand">By Hand</option>
+                <option value="courier">Courier</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 border-t pt-5">
+            {renderInput("Contact Person Name", "contact_person")}
+            {renderInput("Phone Number", "phone")}
+          </div>
+
+          <div className="md:col-span-2">
+            <label className="text-sm font-medium text-gray-600">
+              Address <span className="text-red-500">*</span>
+            </label>
+            <textarea
+              value={form.address}
+              onChange={(e) => setForm({ ...form, address: e.target.value })}
+              className="w-full px-3 py-2 rounded-lg border bg-gray-50"
+              rows={3}
+              disabled={loading}
+            />
+            {showError("address") && <p className="text-red-500 text-xs">{fieldErrors.address}</p>}
+          </div>
+
+          {/* Description Editor - Guaranteed to exist */}
+          <div className="bg-white rounded-2xl shadow p-6 mt-6">
+            <label className="text-sm font-medium text-gray-600 block mb-2">
+              Description 
+            </label>
+            <div id="editorjs" className="border rounded-lg bg-white p-4 min-h-[220px]"></div>
+          </div>
+
+          {/* Attachments */}
+          <div className="bg-white rounded-2xl shadow p-6">
+            <label className="text-sm font-medium text-gray-600 block mb-3 flex items-center gap-2">
+              <Upload className="w-5 h-5" />
+              Attachments (Multiple files allowed)
+            </label>
+            <label className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-gray-300 rounded-xl cursor-pointer hover:border-blue-400 transition">
+              <Upload className="w-10 h-10 text-gray-400 mb-2" />
+              <span className="text-sm text-gray-600">Click to upload files</span>
+              <input type="file" multiple onChange={handleFileChange} className="hidden" disabled={loading} />
+            </label>
+
+            {filePreview.length > 0 && (
+              <div className="mt-4 space-y-2">
+                {filePreview.map((file, index) => (
+                  <div key={index} className="flex items-center justify-between bg-gray-50 p-3 rounded-lg border">
+                    <div className="flex items-center gap-3">
+                      <Upload className="w-5 h-5 text-blue-600" />
+                      <div>
+                        <p className="text-sm font-medium truncate max-w-xs">{file.name}</p>
+                        <p className="text-xs text-gray-500">{file.size}</p>
+                      </div>
+                    </div>
+                    <button onClick={() => removeFile(index)} className="text-red-500 hover:bg-red-100 p-1.5 rounded-full transition">
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="bg-white rounded-2xl shadow p-4 flex justify-end">
+            <button
+              onClick={submit}
+              disabled={loading || !isValid}
+              className={`px-8 py-2.5 rounded-lg text-white transition
+                ${loading || !isValid ? "bg-blue-400 cursor-not-allowed" : "bg-blue-600 hover:bg-blue-700"}`}
+            >
+              {loading ? "Creating Project..." : "Create Project"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default ProjectAdd;
