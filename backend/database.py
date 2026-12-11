@@ -35,7 +35,7 @@ def _normalise_url(url: str) -> str:
 DATABASE_URL = os.getenv("DATABASE_URL")
 if not DATABASE_URL:
     raise RuntimeError(
-        "DATABASE_URL is not set. Create backend/.env (copy backend/.env.example) "
+        "DATABASE_URL is not set. Create backend/.env (copy backend/.env) "
         "and put your PostgreSQL connection URL in it."
     )
 
