@@ -1,6 +1,9 @@
 // Chinese (Simplified). Key = the English text shown in the app.
 // Missing lines simply stay in English.
+import zhUi from "./zh_ui";
+
 const zh = {
+  ...zhUi,
   // ---- roles and stages ----
   "Super Admin": "超级管理员",
   "Tionix Member": "Tionix 成员",

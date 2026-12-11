@@ -611,7 +611,7 @@
 // //             <div className="w-3 h-3 rounded-full bg-amber-500" />
 // //             <div>
 // //               <p className="text-sm text-gray-500">Subtasks</p>
-// //               <p className="font-medium">{uncompletedSubtasks.length} remaining</p>
+// //               <p className="font-medium">{`${uncompletedSubtasks.length} remaining`}</p>
 // //             </div>
 // //           </div>
 // //         </div>
@@ -973,7 +973,7 @@
 //             <div className="w-3 h-3 rounded-full bg-amber-500" />
 //             <div>
 //               <p className="text-sm text-gray-500">Subtasks</p>
-//               <p className="font-medium">{uncompletedSubtasks.length} remaining</p>
+//               <p className="font-medium">{`${uncompletedSubtasks.length} remaining`}</p>
 //             </div>
 //           </div>
 //         </div>
@@ -1344,7 +1344,7 @@ const PerformTask = () => {
             <div className="w-3 h-3 rounded-full bg-amber-500" />
             <div>
               <p className="text-sm text-gray-500">Subtasks</p>
-              <p className="font-medium">{uncompletedSubtasks.length} remaining</p>
+              <p className="font-medium">{`${uncompletedSubtasks.length} remaining`}</p>
             </div>
           </div>
         </div>
