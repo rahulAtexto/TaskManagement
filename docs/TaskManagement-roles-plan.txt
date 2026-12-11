@@ -132,7 +132,55 @@ menus.
     own screen.
 
 ======================================================================
-8. TODAY'S APP VS. THE PLAN
+8. LOGGING IN AND SIGNING UP
+======================================================================
+
+Everyone uses the same login page. Nobody picks their role; the system
+knows it from the account and opens the right screen.
+
+The login page also has two sign-up buttons:
+
+  [ Sign up as Customer ]   [ Join as Engineer ]
+
+  Customer       Signs up on the login page. Cannot log in until the
+                 Super Admin approves the account.
+  Engineer       Applies on the login page (name, email, mobile, country,
+                 city, skills, ID proof, photo). The Super Admin approves,
+                 sets the daily rates and gives them to a Tionix member.
+  Tionix member  No sign-up. Created by the Super Admin only.
+  Super Admin    No sign-up. Set up once. Never public.
+
+Before approval, logging in shows: "Your account is waiting for
+approval."
+
+The Super Admin sees a "New sign-ups" list with Approve and Reject.
+
+The admin-side Add User and Add Client forms stay as they are.
+
+======================================================================
+9. ENGLISH AND CHINESE
+======================================================================
+
+  - A language button for everyone: on the login page and in the top
+    bar, for Super Admin, members, engineers and customers.
+  - Each person's choice is remembered next time they log in, on any
+    device.
+  - Translated: menus, buttons, labels, messages, dates.
+  - Not translated: what people type, such as project notes, remarks
+    and names.
+
+Examples:
+
+  English               中文
+  -------------------   --------
+  Login                 登录
+  Dashboard             仪表板
+  Create project        创建项目
+  Assign task           分配任务
+  Waiting for approval  等待审批
+
+======================================================================
+10. TODAY'S APP VS. THE PLAN
 ======================================================================
 
   Top role
@@ -160,7 +208,7 @@ menus.
     Planned: Set by member; location recorded during the job.
 
 ======================================================================
-9. PRIVACY GAPS FOUND IN TODAY'S APP
+11. PRIVACY GAPS FOUND IN TODAY'S APP
 ======================================================================
 
 There are 6 places where someone can see or change data that isn't
@@ -177,7 +225,7 @@ These were found by logging in as a customer and as a second engineer
 and trying each page. Recommended to fix first.
 
 ======================================================================
-10. DECISIONS WE NEED
+12. DECISIONS WE NEED
 ======================================================================
 
   1. Engineer ownership
@@ -209,15 +257,22 @@ and trying each page. Recommended to fix first.
      Admin -> Super Admin, office user -> Tionix member,
      client -> customer, engineer stays engineer?
 
-Already decided: Tionix is the first organisation; more can be added
-later.
+  8. Which Chinese
+     Simplified (mainland China) or Traditional (Taiwan, Hong Kong)?
+
+Already decided:
+  - Tionix is the first organisation; more can be added later.
+  - Customer and engineer sign-ups need Super Admin approval.
+  - The app will offer English and Chinese.
 
 ======================================================================
-11. SUGGESTED ORDER OF WORK
+13. SUGGESTED ORDER OF WORK
 ======================================================================
 
   1. Close the 6 privacy gaps.
-  2. Agree the 7 decisions above.
+  2. Agree the 8 decisions above.
   3. Add Super Admin, organisations and members.
-  4. Add device collection proof and member approval.
-  5. Add timelines and location, then test with real engineers.
+  4. Add customer and engineer sign-up with approval.
+  5. Add device collection proof and member approval.
+  6. Add timelines and location.
+  7. Add the English / Chinese switch, then test with real engineers.
