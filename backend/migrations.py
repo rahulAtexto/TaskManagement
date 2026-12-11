@@ -1,0 +1,80 @@
+"""
+Small, safe start-up migration.
+
+models.Base.metadata.create_all() creates missing TABLES but never adds new
+COLUMNS to tables that already exist. This adds the new columns (only if they
+are missing) so an existing database keeps all its data.
+"""
+from sqlalchemy import inspect, text
+
+import models
+
+NEW_COLUMNS = {
+    "users": {
+        "organization_id": "INTEGER",
+        "manager_id": "INTEGER",
+        "status": "VARCHAR(20)",
+        "country": "VARCHAR(100)",
+        "city": "VARCHAR(100)",
+        "skills": "VARCHAR(255)",
+        "id_proof_file": "VARCHAR(255)",
+        "photo_file": "VARCHAR(255)",
+        "language": "VARCHAR(10)",
+        "created_at": "TIMESTAMP",
+    },
+    "Client": {
+        "status": "VARCHAR(20)",
+        "email": "VARCHAR(150)",
+        "mobile": "VARCHAR(30)",
+        "language": "VARCHAR(10)",
+        "created_at": "TIMESTAMP",
+    },
+    "projects": {
+        "member_id": "INTEGER",
+        "member_assigned_at": "TIMESTAMP",
+    },
+    "task_assignments": {
+        "member_id": "INTEGER",
+        "stage": "VARCHAR(30)",
+        "timeline_start": "TIMESTAMP",
+        "timeline_end": "TIMESTAMP",
+        "created_at": "TIMESTAMP",
+    },
+}
+
+DEFAULT_ORGANIZATION = "Tionix"
+
+
+def run(engine):
+    models.Base.metadata.create_all(bind=engine)
+    insp = inspect(engine)
+    q = engine.dialect.identifier_preparer.quote
+
+    with engine.begin() as conn:
+        for table, columns in NEW_COLUMNS.items():
+            if not insp.has_table(table):
+                continue
+            existing = {c["name"] for c in insp.get_columns(table)}
+            for name, ddl in columns.items():
+                if name not in existing:
+                    conn.execute(text(f"ALTER TABLE {q(table)} ADD COLUMN {q(name)} {ddl}"))
+                    print(f" [migration] added {table}.{name}")
+
+        # Make sure the first organisation exists
+        org_id = conn.execute(
+            text("SELECT id FROM organizations WHERE name = :n"), {"n": DEFAULT_ORGANIZATION}
+        ).scalar()
+        if org_id is None:
+            conn.execute(text("INSERT INTO organizations (name) VALUES (:n)"), {"n": DEFAULT_ORGANIZATION})
+            org_id = conn.execute(
+                text("SELECT id FROM organizations WHERE name = :n"), {"n": DEFAULT_ORGANIZATION}
+            ).scalar()
+
+        # Members and engineers without an organisation belong to Tionix
+        conn.execute(
+            text(
+                "UPDATE users SET organization_id = :o "
+                "WHERE organization_id IS NULL AND user_type IN ('member', 'user', 'engineer')"
+            ),
+            {"o": org_id},
+        )

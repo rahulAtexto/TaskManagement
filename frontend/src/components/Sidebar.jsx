@@ -7,7 +7,11 @@ import {
   Database,
   LogOut,
   ListTodo,
+  Inbox,
+  UserCheck,
+  ShieldCheck,
 } from "lucide-react";
+import { useT, useI18n, LanguageSwitcher } from "../i18n";
 
 function Sidebar({ role, isCollapsed, setIsCollapsed }) {
 
@@ -15,8 +19,12 @@ function Sidebar({ role, isCollapsed, setIsCollapsed }) {
   const [userOpen, setUserOpen] = useState(false);
   const [masterOpen, setMasterOpen] = useState(false);
 
+  const t = useT();
+  const { lang, setLang } = useI18n();
   const isClient = role === "client";
-  const isUser = role === "user"; 
+  const isEngineer = role === "engineer";
+  const isSuper = role === "superadmin";
+  const isUser = isSuper || role === "member"; // Super Admin or Tionix member
 
   const navigate = useNavigate();
 
@@ -64,14 +72,14 @@ function Sidebar({ role, isCollapsed, setIsCollapsed }) {
 
           {/* DASHBOARD */}
           <Link
-            to={isClient ? "/client-dashboard" : "/dashboard"}
+            to={isClient ? "/client-dashboard" : isEngineer ? "/engineer-dashboard" : "/dashboard"}
             onClick={(e) => handleIconClick(e)}
             className={`flex items-center px-3 py-2 rounded-xl transition hover:bg-blue-50 ${
               isCollapsed ? "justify-center" : "gap-3"
             }`}
           >
             <LayoutDashboard size={20} className="text-blue-600" />
-            {!isCollapsed && <span className="font-medium">Dashboard</span>}
+            {!isCollapsed && <span className="font-medium">{t("Dashboard")}</span>}
           </Link>
 
           {/* CLIENT ONLY */}
@@ -84,11 +92,34 @@ function Sidebar({ role, isCollapsed, setIsCollapsed }) {
               }`}
             >
               <FolderPlus size={20} className="text-blue-500" />
-              {!isCollapsed && <span>Project Reports & Lists</span>}
+              {!isCollapsed && <span>{t("Project Reports & Lists")}</span>}
             </Link>
           )}
 
           {/* USER - TASK MANAGER (Now matches Master Data style) */}
+          {isSuper && (
+            <>
+              <Link to="/signups" onClick={(e) => handleIconClick(e)}
+                className={`flex items-center px-3 py-2 rounded-xl transition hover:bg-blue-50 ${isCollapsed ? "justify-center" : "gap-3"}`}>
+                <UserCheck size={20} className="text-blue-500" />
+                {!isCollapsed && <span>{t("Sign-up approvals")}</span>}
+              </Link>
+              <Link to="/project-inbox" onClick={(e) => handleIconClick(e)}
+                className={`flex items-center px-3 py-2 rounded-xl transition hover:bg-blue-50 ${isCollapsed ? "justify-center" : "gap-3"}`}>
+                <Inbox size={20} className="text-blue-500" />
+                {!isCollapsed && <span>{t("Project inbox")}</span>}
+              </Link>
+            </>
+          )}
+
+          {isUser && (
+            <Link to="/proof-review" onClick={(e) => handleIconClick(e)}
+              className={`flex items-center px-3 py-2 rounded-xl transition hover:bg-blue-50 ${isCollapsed ? "justify-center" : "gap-3"}`}>
+              <ShieldCheck size={20} className="text-blue-500" />
+              {!isCollapsed && <span>{t("Device proof check")}</span>}
+            </Link>
+          )}
+
           {isUser && (
             <>
               {/* Task Manager Main */}
@@ -102,7 +133,7 @@ function Sidebar({ role, isCollapsed, setIsCollapsed }) {
               >
                 <div className="flex items-center gap-3">
                   <ListTodo size={20} className="text-blue-500" />
-                  {!isCollapsed && <span>Task Manager</span>}
+                  {!isCollapsed && <span>{t("Task Manager")}</span>}
                 </div>
                 {!isCollapsed && (
                   <span>{taskManagerOpen ? "−" : "+"}</span>
@@ -115,27 +146,27 @@ function Sidebar({ role, isCollapsed, setIsCollapsed }) {
 
                   {/* Task Assignment */}
                   <p className="text-xs uppercase text-gray-500 font-medium px-2">
-                    Task Assignment
+                    {t("Task Assignment")}
                   </p>
                   <Link to="/task-assign" className="block text-sm px-4 py-1.5 rounded hover:bg-blue-50">
-                    Assign Task
+                    {t("Assign Task")}
                   </Link>
                   <Link to="/task-assign-list" className="block text-sm px-4 py-1.5 rounded hover:bg-blue-50">
-                    Task List
+                    {t("Task List")}
                   </Link>
 
                   {/* Task Management */}
                   <p className="text-xs uppercase text-gray-500 font-medium px-2">
-                    Task Management
+                    {t("Task Management")}
                   </p>
                   <Link to="/manage-task" className="block text-sm px-4 py-1.5 rounded hover:bg-blue-50">
-                    Manage Task
+                    {t("Manage Task")}
                   </Link>
                   <Link to="/manage-task-list" className="block text-sm px-4 py-1.5 rounded hover:bg-blue-50">
-                    Task List
+                    {t("Task List")}
                   </Link>
                     <Link to="/task-report" className="block text-sm px-4 py-1.5 rounded hover:bg-blue-50">
-                    Report
+                    {t("Report")}
                   </Link>
                 </div>
               )}
@@ -151,18 +182,20 @@ function Sidebar({ role, isCollapsed, setIsCollapsed }) {
               >
                 <div className="flex items-center gap-3">
                   <Users size={20} className="text-blue-500" />
-                  {!isCollapsed && <span>Users</span>}
+                  {!isCollapsed && <span>{t("Users")}</span>}
                 </div>
                 {!isCollapsed && <span>{userOpen ? "−" : "+"}</span>}
               </button>
 
               {!isCollapsed && userOpen && (
                 <div className="ml-8 space-y-1 mt-1">
-                  <Link to="/add-user" className="block text-sm px-3 py-1.5 rounded hover:bg-blue-50">
-                    Add User
-                  </Link>
+                  {isSuper && (
+                    <Link to="/add-user" className="block text-sm px-3 py-1.5 rounded hover:bg-blue-50">
+                      {t("Add User")}
+                    </Link>
+                  )}
                   <Link to="/user-list" className="block text-sm px-3 py-1.5 rounded hover:bg-blue-50">
-                    User List
+                    {isSuper ? t("User List") : t("My engineers")}
                   </Link>
                 </div>
               )}
@@ -178,7 +211,7 @@ function Sidebar({ role, isCollapsed, setIsCollapsed }) {
               >
                 <div className="flex items-center gap-3">
                   <Database size={20} className="text-blue-500" />
-                  {!isCollapsed && <span>Master Data</span>}
+                  {!isCollapsed && <span>{t("Master Data")}</span>}
                 </div>
                 {!isCollapsed && (
                   <span>{masterOpen ? "−" : "+"}</span>
@@ -189,20 +222,20 @@ function Sidebar({ role, isCollapsed, setIsCollapsed }) {
                 <div className="ml-8 space-y-3 mt-2 px-1">
                   {[
                     { title: "Sub Task", add: "/add-subtask", list: "/subtask-list" },
-                    { title: "Client", add: "/add-client", list: "/client-list" },
+                    ...(isSuper ? [{ title: "Client", add: "/add-client", list: "/client-list" }] : []),
                     // { title: "City", add: "/add-city", list: "/city-list" },
                     // { title: "Department", add: "/add-department", list: "/department-list" },
                     // { title: "Location", add: "/add-location", list: "/location-list" },
                   ].map((item) => (
                     <div key={item.title} className="space-y-1">
                       <p className="text-xs uppercase text-gray-500 font-medium px-2">
-                        {item.title}
+                        {t(item.title)}
                       </p>
                       <Link to={item.add} className="block text-sm px-4 py-1.5 rounded hover:bg-blue-50">
-                        Add {item.title}
+                        {t(`Add ${item.title}`)}
                       </Link>
                       <Link to={item.list} className="block text-sm px-4 py-1.5 rounded hover:bg-blue-50">
-                        {item.title} List
+                        {t(`${item.title} List`)}
                       </Link>
                     </div>
                   ))}
@@ -212,8 +245,19 @@ function Sidebar({ role, isCollapsed, setIsCollapsed }) {
           )}
         </div>
 
-        {/* LOGOUT */}
-        <div className="p-3 border-t border-gray-100">
+        {/* LANGUAGE + LOGOUT */}
+        <div className="p-3 border-t border-gray-100 space-y-2">
+          {isCollapsed ? (
+            <button
+              onClick={() => setLang(lang === "zh" ? "en" : "zh")}
+              title={lang === "zh" ? "English" : "中文"}
+              className="w-full py-2 rounded-xl bg-gray-50 hover:bg-blue-50 text-xs font-semibold text-gray-700"
+            >
+              {lang === "zh" ? "EN" : "中"}
+            </button>
+          ) : (
+            <div className="flex justify-center"><LanguageSwitcher /></div>
+          )}
           <button
             onClick={() => navigate("/logout")}
             className={`w-full flex items-center justify-center py-2.5 rounded-xl bg-gray-50 hover:bg-red-50 hover:text-red-600 transition ${
@@ -221,7 +265,7 @@ function Sidebar({ role, isCollapsed, setIsCollapsed }) {
             }`}
           >
             <LogOut size={18} className="text-gray-600" />
-            {!isCollapsed && <span className="font-medium">Logout</span>}
+            {!isCollapsed && <span className="font-medium">{t("Logout")}</span>}
           </button>
         </div>
       </div>

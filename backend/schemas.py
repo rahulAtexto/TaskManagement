@@ -85,9 +85,12 @@ class BaseSchema(BaseModel):
 # Enums
 # ────────────────────────────────────────────────
 class UserType(str, Enum):
+    SUPERADMIN = "superadmin"
+    MEMBER = "member"
+    ENGINEER = "engineer"
+    # older names, still accepted (user = member, admin = superadmin)
     USER = "user"
     ADMIN = "admin"
-    ENGINEER = "engineer"
 
 
 VALID_PERMISSIONS = {
@@ -122,6 +125,11 @@ class UserCreate(BaseModel):
     retest_rate_per_day: Optional[float] = Field(None, ge=0)
 
     permissions: List[str] = Field(default_factory=list)
+
+    # engineers belong to one Tionix member
+    manager_id: Optional[int] = None
+    country: Optional[str] = Field(None, max_length=100)
+    city: Optional[str] = Field(None, max_length=100)
 
     # ====================== VALIDATORS ======================
     @field_validator("password")
@@ -171,15 +179,6 @@ class UserCreate(BaseModel):
                 raise ValueError("retest_rate_per_day is required and must be > 0 for engineers")
         return self
     
-# Custom validator for rates when user_type is engineer
-    @model_validator(mode='after')
-    def validate_engineer_rates(self):
-        if self.user_type == "engineer":
-            if self.ft_test_rate_per_day is None or self.ft_test_rate_per_day <= 0:
-                raise ValueError("FT Test Rate per day must be greater than 0 for engineers")
-            if self.retest_rate_per_day is None or self.retest_rate_per_day <= 0:
-                raise ValueError("Retest Rate per day must be greater than 0 for engineers")
-        return self
 
 class UserUpdate(BaseSchema):
     name: NameStr | None = None
@@ -191,6 +190,9 @@ class UserUpdate(BaseSchema):
     ft_test_rate_per_day: PositiveFloat | None = None
     retest_rate_per_day: PositiveFloat | None = None
     permissions: List[str] | None = None
+    manager_id: int | None = None
+    country: str | None = None
+    city: str | None = None
 
 
 class UserOut(BaseSchema):
@@ -204,6 +206,10 @@ class UserOut(BaseSchema):
     retest_rate_per_day: float | None = None
     is_active: bool
     permissions: List[str] = Field(default_factory=list)
+    manager_id: int | None = None
+    status: str | None = None
+    country: str | None = None
+    city: str | None = None
 
 
 # ────────────────────────────────────────────────
@@ -218,6 +224,8 @@ class Token(BaseSchema):
     access_token: str
     token_type: str = "bearer"
     role: str
+    name: str | None = None
+    language: str = "en"
 
 
 # ────────────────────────────────────────────────
