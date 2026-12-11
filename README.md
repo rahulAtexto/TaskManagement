@@ -89,8 +89,15 @@ Proof photos, selfies, signatures and ID proofs are saved in the private folder 
 ## English / 中文
 
 Every page has an *English / 中文* switch (login page, top bar, and the bottom of the menu).
-The choice is remembered for the account. Translations live in `frontend/src/i18n/zh.js`;
-any text not there yet simply shows in English.
+The choice is remembered for the account.
+
+With 中文 on, the **whole application** is shown in Chinese: menus, buttons, forms, tables,
+pop-up messages, alerts and error messages from the server. What people type (names, addresses,
+project IDs) stays exactly as typed.
+
+Translations live in `frontend/src/i18n/zh_ui.js` (older pages and server messages) and
+`frontend/src/i18n/zh.js` (new pages). To translate a new English text, add one line:
+`"English text": "中文",`. `{n}` stands for a number, e.g. `"{n} tasks": "{n} 个任务"`.
 
 ## Location needs HTTPS
 

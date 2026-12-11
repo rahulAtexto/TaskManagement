@@ -12,6 +12,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import axios from "axios";
 import zh from "./zh";
+import { startTranslating, stopTranslating, patchDialogs, translateText } from "./domTranslator";
 
 const LANGS = { en: "English", zh: "中文" };
 const I18nContext = createContext({ lang: "en", setLang: () => {}, t: (s) => s });
@@ -26,7 +27,14 @@ export function LanguageProvider({ children }) {
 
   useEffect(() => {
     document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+    // Chinese: translate every page, including older pages and server messages
+    if (lang === "zh") startTranslating();
+    else stopTranslating();
   }, [lang]);
+
+  useEffect(() => {
+    patchDialogs(getSavedLanguage);
+  }, []);
 
   // Keep every tab in step
   useEffect(() => {
@@ -49,7 +57,7 @@ export function LanguageProvider({ children }) {
 
   const t = useCallback(
     (text, vars) => {
-      let out = lang === "zh" && zh[text] ? zh[text] : text;
+      let out = lang === "zh" ? zh[text] || translateText(text) || text : text;
       if (vars) Object.entries(vars).forEach(([k, v]) => (out = out.split(`{${k}}`).join(v)));
       return out;
     },

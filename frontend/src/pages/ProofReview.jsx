@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import axios from "axios";
-import { useT } from "../i18n";
+import { useT, useI18n } from "../i18n";
 import { authHeaders, errorText } from "../utils/auth";
 import AuthImage from "../components/AuthImage";
 
@@ -12,6 +12,7 @@ const toLocalInput = (d) => {
 /** Member: check device-collection proof, then approve with a timeline or reject. */
 export default function ProofReview() {
   const t = useT();
+  const { lang } = useI18n();
   const [rows, setRows] = useState([]);
   const [form, setForm] = useState({});
   const [msg, setMsg] = useState("");
@@ -83,7 +84,7 @@ export default function ProofReview() {
                 </span>
               </p>
               <p className="text-sm text-gray-500">
-                {t("Engineer")}: {p.engineer_name} · {new Date(p.captured_at + "Z").toLocaleString()}
+                {t("Engineer")}: {p.engineer_name} · {new Date(p.captured_at + "Z").toLocaleString(lang === "zh" ? "zh-CN" : undefined)}
               </p>
             </div>
             {p.latitude != null && (

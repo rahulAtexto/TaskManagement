@@ -331,7 +331,7 @@ const EngineerDashboard = () => {
                 {showCompleted ? "Completed Tasks" : "Active Tasks"}
               </h2>
               <p className="text-sm text-gray-500">
-                {filteredTasks.length} task{filteredTasks.length !== 1 ? "s" : ""}
+                {t(`${filteredTasks.length} task${filteredTasks.length !== 1 ? "s" : ""}`)}
               </p>
             </div>
           </div>
