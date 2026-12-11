@@ -18,7 +18,6 @@ import os
 from datetime import date
 from slowapi import Limiter
 from slowapi.util import get_remote_address
-from streamlit import json
 import json
 import models
 import schemas
@@ -44,6 +43,10 @@ router = APIRouter(prefix="/api", tags=["Core"])
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 SECRET_KEY = os.getenv("SECRET_KEY")
+if not SECRET_KEY:
+    raise RuntimeError(
+        "SECRET_KEY is not set. Add SECRET_KEY=<any long random text> to backend/.env"
+    )
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 30
 
@@ -109,14 +112,17 @@ def check_user_id_username_conflict(
     exclude_user_id: int | None = None,
     exclude_client_id: int | None = None
 ):
+    if not identifier:
+        return
+
     if db.query(models.User).filter(
-        models.User.user_id == identifier,
+        func.lower(models.User.user_id) == identifier.lower(),
         models.User.id != exclude_user_id if exclude_user_id else True
     ).first():
         raise HTTPException(400, "This user ID is already taken")
 
     if db.query(models.Client).filter(
-        models.Client.username == identifier,
+        func.lower(models.Client.username) == identifier.lower(),
         models.Client.client_id != exclude_client_id if exclude_client_id else True
     ).first():
         raise HTTPException(400, "This username is already taken")
@@ -137,7 +143,7 @@ def require_permission(permission_code: str):
             )
 
         has_perm = db.query(models.UserPermission).filter(
-            models.UserPermission.user_id == current_user.user_id,
+            models.UserPermission.user_id == current_user.id,
             models.UserPermission.permission_code == permission_code
         ).first() is not None
 
@@ -151,6 +157,16 @@ def require_permission(permission_code: str):
 
     return dependency
 
+def verify_password(plain_password: str, stored_password: str | None) -> bool:
+    """True when the password matches. Never raises, even if the stored value is not a valid hash."""
+    if not stored_password:
+        return False
+    try:
+        return pwd_context.verify(plain_password, stored_password)
+    except Exception:
+        return False
+
+
 @router.post("/login", response_model=schemas.Token)
 @limiter.limit("10/minute")
 def login(
@@ -158,16 +174,22 @@ def login(
     login_data: schemas.LoginSchemaNoRole,
     db: Session = Depends(get_db)
 ):
-    identifier = login_data.user_id
+    # IDs are matched without caring about upper/lower case
+    # (PostgreSQL is case-sensitive, SQL Server was not)
+    identifier = login_data.user_id.strip()
+    lookup = identifier.lower()
 
     # Check Engineers & Admins (both in User table)
     user = db.query(models.User).filter(
-        models.User.user_id == identifier
+        func.lower(models.User.user_id) == lookup,
+        models.User.deleted.isnot(True)
     ).first()
 
-    if user and pwd_context.verify(login_data.password, user.password):
+    if user and verify_password(login_data.password, user.password):
+        if user.is_active is False:
+            raise HTTPException(status_code=403, detail="This account is inactive. Contact the administrator.")
         role = "engineer" if user.user_type == "engineer" else "user"
-        token = create_access_token({"sub": identifier, "role": role})
+        token = create_access_token({"sub": user.user_id, "role": role})
         return {
             "access_token": token,
             "token_type": "bearer",
@@ -176,11 +198,12 @@ def login(
 
     # Check Client
     client = db.query(models.Client).filter(
-        models.Client.username == identifier
+        func.lower(models.Client.username) == lookup,
+        models.Client.deleted.isnot(True)
     ).first()
 
-    if client and pwd_context.verify(login_data.password, client.password):
-        token = create_access_token({"sub": identifier, "role": "client"})
+    if client and verify_password(login_data.password, client.password):
+        token = create_access_token({"sub": client.username, "role": "client"})
         return {
             "access_token": token,
             "token_type": "bearer",
@@ -214,7 +237,7 @@ def get_current_user_info(current_user = Depends(get_current_user), db: Session 
             permissions = [
                 p.permission_code
                 for p in db.query(models.UserPermission)
-                .filter(models.UserPermission.user_id == current_user.user_id)
+                .filter(models.UserPermission.user_id == current_user.id)
                 .all()
             ]
 
@@ -268,7 +291,7 @@ def create_user(
     db.refresh(new_user)
 
     for perm_code in user.permissions or []:
-        db.add(models.UserPermission(user_id=new_user.user_id, permission_code=perm_code))
+        db.add(models.UserPermission(user_id=new_user.id, permission_code=perm_code))
 
     db.commit()
     db.refresh(new_user)
@@ -303,10 +326,10 @@ def update_user(
     for field, value in user.model_dump(exclude_unset=True).items():
         if field == "permissions":
             db.query(models.UserPermission).filter(
-                models.UserPermission.user_id == db_user.user_id
+                models.UserPermission.user_id == db_user.id
             ).delete()
             for perm in value or []:
-                db.add(models.UserPermission(user_id=db_user.user_id, permission_code=perm))
+                db.add(models.UserPermission(user_id=db_user.id, permission_code=perm))
         else:
             setattr(db_user, field, value)
 
