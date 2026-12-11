@@ -626,6 +626,14 @@ const zhUi = {
   "Ordered": "有序",
   "Unordered": "无序",
   "Heading 1": "标题 1", "Heading 2": "标题 2", "Heading 3": "标题 3", "Heading 4": "标题 4",
+  "USER ADD": "添加用户", "USER EDIT": "编辑用户", "USER DELETE": "删除用户", "USER LIST": "用户列表",
+  "CLIENT ADD": "添加客户", "CLIENT EDIT": "编辑客户", "CLIENT DELETE": "删除客户", "CLIENT LIST": "客户列表",
+  "SUBTASK LIST": "子任务列表", "TASK ASSIGN": "分配任务", "TASK MANAGE": "管理任务",
+  "Task": "任务",
+  "Permissions (Task Assign, Task Manage and lists are always on for members)": "权限（分配任务、管理任务和各类列表对成员始终开启）",
+  "Members can only add engineers": "成员只能添加工程师",
+  "Members can only edit their own engineers": "成员只能编辑自己的工程师",
+
 };
 
 export default zhUi;

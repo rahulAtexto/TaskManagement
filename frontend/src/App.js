@@ -154,15 +154,12 @@ function App() {
             {/* Super Admin only */}
             {isSuper && (
               <>
-                <Route path="/add-user" element={<UserAdd />} />
                 <Route path="/add-department" element={<AddDepartment />} />
                 <Route path="/department-list" element={<DepartmentList />} />
                 <Route path="/add-city" element={<AddCity />} />
                 <Route path="/city-list" element={<CityList />} />
                 <Route path="/add-location" element={<AddLocation />} />
                 <Route path="/location-list" element={<LocationList />} />
-                <Route path="/add-client" element={<ClientAdd />} />
-                <Route path="/client-list" element={<ClientList />} />
                 <Route path="/signups" element={<Signups />} />
                 <Route path="/project-inbox" element={<ProjectInbox />} />
               </>
@@ -172,6 +169,9 @@ function App() {
             {isStaff && (
               <>
                 <Route path="/user-list" element={<UserList />} />
+                <Route path="/add-user" element={<UserAdd />} />
+                <Route path="/add-client" element={<ClientAdd />} />
+                <Route path="/client-list" element={<ClientList />} />
                 <Route path="/proof-review" element={<ProofReview />} />
                 <Route path="/task-assign" element={<TaskAssign />} />
                 <Route path="/task-assign-list" element={<TaskAssignList />} />

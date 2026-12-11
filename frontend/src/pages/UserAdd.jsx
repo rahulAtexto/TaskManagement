@@ -334,7 +334,7 @@ function UserAdd() {
     confirm_password: "",
     email: "",
     mobile_number: "",
-    user_type: "member",
+    user_type: localStorage.getItem("role") === "member" ? "engineer" : "member",
     manager_id: "",
     ft_test_rate_per_day: "",
     retest_rate_per_day: "",
@@ -347,11 +347,15 @@ function UserAdd() {
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState({});
 
-  // Members can always assign and manage their own tasks. Managing people and
-  // customers is for the Super Admin only, so only these extras can be given.
+  // Permissions the Super Admin can give a Tionix member.
+  // A member only ever manages their own engineers and their own customers.
   const permissionModules = [
-    { module: "Sub Task", permissions: ["subtask_add", "subtask_edit", "subtask_delete"] },
+    { module: "User", permissions: ["user_add", "user_edit", "user_delete", "user_list"] },
+    { module: "Client", permissions: ["client_add", "client_edit", "client_delete", "client_list"] },
+    { module: "Sub Task", permissions: ["subtask_add", "subtask_edit", "subtask_delete", "subtask_list"] },
+    { module: "Task", permissions: ["task_assign", "task_manage"] }
   ];
+  const isMemberAdding = localStorage.getItem("role") === "member";
   const [members, setMembers] = useState([]);
 
   const canAdd = useMemo(() => 
@@ -373,7 +377,7 @@ function UserAdd() {
 
   useEffect(() => {
     fetchUserPermissions();
-    axios.get("/api/members", { headers: { Authorization: `Bearer ${token}` } })
+    if (localStorage.getItem("role") === "superadmin") axios.get("/api/members", { headers: { Authorization: `Bearer ${token}` } })
       .then((res) => setMembers(res.data || []))
       .catch(() => setMembers([]));
   }, [token]);
@@ -442,7 +446,7 @@ function UserAdd() {
 
       setForm({
         name: "", user_id: "", password: "", confirm_password: "",
-        email: "", mobile_number: "", user_type: "member", manager_id: "",
+        email: "", mobile_number: "", user_type: isMemberAdding ? "engineer" : "member", manager_id: "",
         ft_test_rate_per_day: "", retest_rate_per_day: "", is_active: true
       });
       setSelectedPermissions([]);
@@ -576,14 +580,14 @@ function UserAdd() {
                 className="w-full px-3 py-2 rounded-lg border bg-gray-50 focus:ring-2 focus:ring-blue-500"
                 disabled={!canAdd}
               >
-                <option value="member">Tionix Member</option>
+                {!isMemberAdding && <option value="member">Tionix Member</option>}
                 <option value="engineer">Engineer</option>
               </select>
             </div>
 
             {form.user_type === "engineer" && (
               <>
-                <div className="space-y-1">
+                {!isMemberAdding && <div className="space-y-1">
                   <label className="text-sm font-medium text-gray-600">
                     Works under (Tionix member) <span className="text-red-500">*</span>
                   </label>
@@ -596,7 +600,7 @@ function UserAdd() {
                     <option value="">Choose member</option>
                     {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                   </select>
-                </div>
+                </div>}
                 {renderInput("FT Rate / Day", "ft_test_rate_per_day", "number", false)}
                 {renderInput("Retest Rate / Day", "retest_rate_per_day", "number", false)}
               </>
@@ -607,7 +611,7 @@ function UserAdd() {
         {/* Permissions Section */}
         {form.user_type === "member" && (
           <div className="bg-white rounded-2xl shadow p-6">
-            <h3 className="text-md font-semibold text-gray-700 mb-4">Extra permissions (optional)</h3>
+            <h3 className="text-md font-semibold text-gray-700 mb-4">Permissions (Task Assign, Task Manage and lists are always on for members)</h3>
             <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
               {permissionModules.map((module, index) => (
                 <div key={index} className="border rounded-xl p-4 hover:shadow-md hover:border-blue-400 transition">

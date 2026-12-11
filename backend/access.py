@@ -119,7 +119,8 @@ def clients_query(db: Session, user):
         return q
     if role == MEMBER:
         mine = db.query(models.Project.client_id).filter(models.Project.member_id == user.id)
-        return q.filter(models.Client.client_id.in_(mine))
+        # customers of their projects, plus customers they added themselves
+        return q.filter(models.Client.client_id.in_(mine) | (models.Client.created_by == user.id))
     if role == CLIENT:
         return q.filter(models.Client.client_id == user.client_id)
     raise HTTPException(status_code=403, detail="You don't have access to this.")
