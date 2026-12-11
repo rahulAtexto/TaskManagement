@@ -136,12 +136,10 @@ def check_user_id_username_conflict(
 
 
 
-# Only the Super Admin manages people and customers
-SUPERADMIN_ONLY_PERMISSIONS = {
-    "user_add", "user_edit", "user_delete",
-    "client_add", "client_edit", "client_delete",
-}
-# Tionix members can always do their own work, without extra ticks
+# Tionix members can always do their own work, without extra ticks.
+# Anything else (user add/edit/delete, client add/edit/delete, subtasks...) is given
+# per member by the Super Admin. What a member can touch is still limited by access.py:
+# only their own engineers and the customers of their own projects.
 MEMBER_DEFAULT_PERMISSIONS = {"task_assign", "task_manage", "subtask_list", "user_list", "client_list"}
 
 
@@ -155,7 +153,7 @@ def require_permission(permission_code: str):
         if role == SUPERADMIN:
             return current_user
 
-        if role in (CLIENT, ENGINEER) or permission_code in SUPERADMIN_ONLY_PERMISSIONS:
+        if role in (CLIENT, ENGINEER):
             raise HTTPException(
                 status_code=403,
                 detail="You are not allowed to perform this action"
@@ -277,7 +275,7 @@ def get_current_user_info(current_user = Depends(get_current_user), db: Session 
                 .filter(models.UserPermission.user_id == current_user.id)
                 .all()
             }
-            permissions = sorted((saved | MEMBER_DEFAULT_PERMISSIONS) - SUPERADMIN_ONLY_PERMISSIONS)
+            permissions = sorted(saved | MEMBER_DEFAULT_PERMISSIONS)
 
         return {
             "id": current_user.id,
@@ -330,7 +328,12 @@ def create_user(
         user_type = SUPERADMIN
 
     manager_id = None
-    if user_type == ENGINEER and user.manager_id:
+    if role_of(_current) == MEMBER:
+        # members can only add engineers, and those engineers work under them
+        if user_type != ENGINEER:
+            raise HTTPException(403, "Members can only add engineers")
+        manager_id = _current.id
+    elif user_type == ENGINEER and user.manager_id:
         validate_member(db, user.manager_id)
         manager_id = user.manager_id
 
@@ -354,7 +357,7 @@ def create_user(
     db.commit()
     db.refresh(new_user)
 
-    for perm_code in user.permissions or []:
+    for perm_code in (user.permissions or []) if user_type == MEMBER else []:
         db.add(models.UserPermission(user_id=new_user.id, permission_code=perm_code))
 
     db.commit()
@@ -380,7 +383,7 @@ def update_user(
     db: Session = Depends(get_db),
     _current: models.User = Depends(require_permission("user_edit"))
 ):
-    db_user = db.query(models.User).filter(
+    db_user = access.users_query(db, _current).filter(
         models.User.id == user_id,
         models.User.deleted == False
     ).first()
@@ -390,6 +393,13 @@ def update_user(
     check_user_id_username_conflict(db, user.user_id, exclude_user_id=user_id)
 
     changes = user.model_dump(exclude_unset=True)
+    if role_of(_current) == MEMBER:
+        # members edit their own engineers' details, but cannot change roles,
+        # move engineers to another member, or give themselves permissions
+        if db_user.id == _current.id or role_of(db_user) != ENGINEER:
+            raise HTTPException(403, "Members can only edit their own engineers")
+        for locked in ("user_type", "manager_id", "permissions"):
+            changes.pop(locked, None)
     if changes.get("manager_id"):
         validate_member(db, changes["manager_id"])
     if "user_type" in changes and changes["user_type"] is not None:
@@ -420,8 +430,8 @@ def soft_delete_user(
     db: Session = Depends(get_db),
     _current: models.User = Depends(require_permission("user_delete"))
 ):
-    user = db.query(models.User).filter(models.User.id == user_id).first()
-    if not user:
+    user = access.users_query(db, _current).filter(models.User.id == user_id).first()
+    if not user or (role_of(_current) == MEMBER and (user.id == _current.id or role_of(user) != ENGINEER)):
         raise HTTPException(404, "User not found")
     user.deleted = True
     db.commit()
@@ -452,7 +462,8 @@ def create_client(
         pincode=client.pincode,
         city=client.city,
         state=client.state,
-        country=client.country
+        country=client.country,
+        created_by=getattr(_current, "id", None),
     )
     db.add(new_client)
     db.flush()  # get client_id
@@ -493,7 +504,7 @@ def update_client(
     db: Session = Depends(get_db),
     _current: models.User = Depends(require_permission("client_edit"))
 ):
-    db_client = db.query(models.Client).filter(
+    db_client = access.clients_query(db, _current).filter(
         models.Client.client_id == client_id,
         models.Client.deleted == False
     ).first()
@@ -523,7 +534,7 @@ def soft_delete_client(
     db: Session = Depends(get_db),
     _current: models.User = Depends(require_permission("client_delete"))
 ):
-    client = db.query(models.Client).filter(models.Client.client_id == client_id).first()
+    client = access.clients_query(db, _current).filter(models.Client.client_id == client_id).first()
     if not client:
         raise HTTPException(404, "Client not found")
     client.deleted = True

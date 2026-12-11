@@ -217,6 +217,7 @@ class Client(Base):
     mobile = Column(String(30), nullable=True)
     language = Column(String(10), default="en")
     created_at = Column(DateTime, default=datetime.utcnow)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)   # who added this customer
 
 
     contacts = relationship(

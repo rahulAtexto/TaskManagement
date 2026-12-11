@@ -44,7 +44,7 @@ export const validateUserForm = (form, selectedPermissions) => {
 
   // Permissions (for normal users)
   // Engineers must belong to a Tionix member
-  if (form.user_type === "engineer" && !form.manager_id) {
+  if (form.user_type === "engineer" && !form.manager_id && localStorage.getItem("role") === "superadmin") {
     return "Please choose the Tionix member this engineer works under";
   }
 

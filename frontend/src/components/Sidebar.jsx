@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import axios from "axios";
 import { Link, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard,
@@ -25,6 +26,17 @@ function Sidebar({ role, isCollapsed, setIsCollapsed }) {
   const isEngineer = role === "engineer";
   const isSuper = role === "superadmin";
   const isUser = isSuper || role === "member"; // Super Admin or Tionix member
+
+  // what this person has been given (the Super Admin has everything)
+  const [perms, setPerms] = useState([]);
+  useEffect(() => {
+    if (!isUser) return;
+    axios
+      .get("/api/me", { headers: { Authorization: `Bearer ${localStorage.getItem("token")}` } })
+      .then((res) => setPerms(res.data.permissions || []))
+      .catch(() => setPerms([]));
+  }, [isUser]);
+  const can = (code) => isSuper || perms.includes(code);
 
   const navigate = useNavigate();
 
@@ -189,7 +201,7 @@ function Sidebar({ role, isCollapsed, setIsCollapsed }) {
 
               {!isCollapsed && userOpen && (
                 <div className="ml-8 space-y-1 mt-1">
-                  {isSuper && (
+                  {can("user_add") && (
                     <Link to="/add-user" className="block text-sm px-3 py-1.5 rounded hover:bg-blue-50">
                       {t("Add User")}
                     </Link>
@@ -221,8 +233,8 @@ function Sidebar({ role, isCollapsed, setIsCollapsed }) {
               {!isCollapsed && masterOpen && (
                 <div className="ml-8 space-y-3 mt-2 px-1">
                   {[
-                    { title: "Sub Task", add: "/add-subtask", list: "/subtask-list" },
-                    ...(isSuper ? [{ title: "Client", add: "/add-client", list: "/client-list" }] : []),
+                    { title: "Sub Task", add: "/add-subtask", list: "/subtask-list", addPerm: "subtask_add" },
+                    { title: "Client", add: "/add-client", list: "/client-list", addPerm: "client_add" },
                     // { title: "City", add: "/add-city", list: "/city-list" },
                     // { title: "Department", add: "/add-department", list: "/department-list" },
                     // { title: "Location", add: "/add-location", list: "/location-list" },
@@ -231,9 +243,11 @@ function Sidebar({ role, isCollapsed, setIsCollapsed }) {
                       <p className="text-xs uppercase text-gray-500 font-medium px-2">
                         {t(item.title)}
                       </p>
-                      <Link to={item.add} className="block text-sm px-4 py-1.5 rounded hover:bg-blue-50">
-                        {t(`Add ${item.title}`)}
-                      </Link>
+                      {can(item.addPerm) && (
+                        <Link to={item.add} className="block text-sm px-4 py-1.5 rounded hover:bg-blue-50">
+                          {t(`Add ${item.title}`)}
+                        </Link>
+                      )}
                       <Link to={item.list} className="block text-sm px-4 py-1.5 rounded hover:bg-blue-50">
                         {t(`${item.title} List`)}
                       </Link>

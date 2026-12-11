@@ -57,13 +57,17 @@ Open http://localhost:3000. API docs: http://127.0.0.1:8000/docs
 | Who | How the account is made | Sees |
 |---|---|---|
 | **Super Admin** | `python create_admin.py` | Everything. Approves sign-ups, gives projects to members, adds members and customers |
-| **Tionix Member** | Super Admin → Add User → *Tionix Member* | Only the projects given to them, and only their own engineers |
+| **Tionix Member** | Super Admin → Add User → *Tionix Member* (tick the permissions they should have) | Only the projects given to them, their own engineers, and customers of their projects (or that they added) |
 | **Engineer** | Signs up on the login page (or Super Admin → Add User → *Engineer*) | Only the tasks assigned to them |
 | **Customer** | Signs up on the login page (or Super Admin → Add Client) | Only their own projects. Never sees engineer details |
 
 Everyone uses the same login page; the app sends each role to its own dashboard.
 New sign-ups stay **waiting for approval** until the Super Admin approves them
 (Menu → *Sign-up approvals*). An engineer is approved by choosing the member they work under and their day rates.
+
+Member permissions work as before (User, Client, Sub Task, Task ticks). Task Assign, Task Manage and the
+lists are always on for members. With *User add* a member can add engineers, who are placed under that member;
+with *User edit/delete* or *Client edit/delete* they can only change their own engineers and customers.
 
 Older accounts keep working: `admin` counts as Super Admin and `user` counts as Tionix Member.
 If someone was logged in before this update, they are asked to log in once more.

@@ -28,6 +28,7 @@ NEW_COLUMNS = {
         "mobile": "VARCHAR(30)",
         "language": "VARCHAR(10)",
         "created_at": "TIMESTAMP",
+        "created_by": "INTEGER",
     },
     "projects": {
         "member_id": "INTEGER",
