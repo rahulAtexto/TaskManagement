@@ -1109,6 +1109,7 @@
 import React, { useState, useEffect } from "react";
 import axios from "axios";
 import { useParams, useNavigate } from "react-router-dom";
+import { sendLocation, useLocationPings } from "../utils/location";
 
 const BASE_URL = "/api";
 
@@ -1132,6 +1133,9 @@ const PerformTask = () => {
 
   const token = localStorage.getItem("token");
   const headers = { Authorization: `Bearer ${token}` };
+
+  // Live location: every 2 minutes while this page is open and the task is running
+  useLocationPings(taskId, isStarted && !isCompleted);
 
   // Auto refresh
   useEffect(() => {
@@ -1210,6 +1214,7 @@ const PerformTask = () => {
     setActionLoading(true);
     try {
       await axios.post(`${BASE_URL}/tasks/${taskId}/accept`, {}, { headers });
+      sendLocation(taskId, "task_start");
       await fetchStatus();
       await fetchLogs();
     } catch (err) {
@@ -1232,6 +1237,7 @@ const PerformTask = () => {
         { subtask_name: selectedObj.subtask_name },
         { headers }
       );
+      sendLocation(taskId, "subtask_start");
       await fetchLogs();
       setActiveSubtask(selectedObj.subtask_name);
       setSelectedSubtask(null);
@@ -1254,6 +1260,7 @@ const PerformTask = () => {
         { subtask_id: activeObj.id, remarks },
         { headers }
       );
+      sendLocation(taskId, "subtask_end");
       await fetchLogs();
       setActiveSubtask(null);
       setRemarks("");
@@ -1269,6 +1276,7 @@ const PerformTask = () => {
     setActionLoading(true);
     try {
       await axios.post(`${BASE_URL}/tasks/${taskId}/end`, {}, { headers });
+      sendLocation(taskId, "task_end");
       await fetchStatus();
       await fetchLogs();
     } catch (err) {

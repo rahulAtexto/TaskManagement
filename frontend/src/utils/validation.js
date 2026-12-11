@@ -43,8 +43,9 @@ export const validateUserForm = (form, selectedPermissions) => {
   }
 
   // Permissions (for normal users)
-  if (form.user_type !== "engineer" && (!selectedPermissions || selectedPermissions.length === 0)) {
-    return "At least one permission must be selected";
+  // Engineers must belong to a Tionix member
+  if (form.user_type === "engineer" && !form.manager_id) {
+    return "Please choose the Tionix member this engineer works under";
   }
 
   // Password match

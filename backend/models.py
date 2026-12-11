@@ -69,6 +69,15 @@ class Location(Base):
 #     password  = Column(String(255), nullable=True)
 
 
+class Organization(Base):
+    """A company that does the work for the Super Admin (Tionix first, more later)."""
+    __tablename__ = "organizations"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(150), unique=True, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -90,6 +99,21 @@ class User(Base):
 
     edited = Column(Boolean, default=False)
     edit_count = Column(Integer, default=0)
+
+    # Hierarchy: user_type is superadmin | member | engineer
+    # (older rows may still say "admin" = superadmin, "user" = member)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=True)
+    manager_id = Column(Integer, ForeignKey("users.id"), nullable=True)  # engineer -> their Tionix member
+
+    # Sign-up: active | pending | rejected  (NULL = active, for older rows)
+    status = Column(String(20), default="active")
+    country = Column(String(100), nullable=True)
+    city = Column(String(100), nullable=True)
+    skills = Column(String(255), nullable=True)
+    id_proof_file = Column(String(255), nullable=True)
+    photo_file = Column(String(255), nullable=True)
+    language = Column(String(10), default="en")
+    created_at = Column(DateTime, default=datetime.utcnow)
   
 
 # class Client(Base):
@@ -145,6 +169,10 @@ class Project(Base):
     address = Column(String)
     total_days_assigned = Column(Integer, nullable=True)
 
+    # The Tionix member the Super Admin gave this project to
+    member_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    member_assigned_at = Column(DateTime, nullable=True)
+
 class ClientContactPerson(Base):
     __tablename__ = "ClientContactPerson"
 
@@ -183,6 +211,13 @@ class Client(Base):
     edited = Column(Boolean, default=False)
     edit_count = Column(Integer, default=0)
 
+    # Sign-up: active | pending | rejected  (NULL = active, for older rows)
+    status = Column(String(20), default="active")
+    email = Column(String(150), nullable=True)
+    mobile = Column(String(30), nullable=True)
+    language = Column(String(10), default="en")
+    created_at = Column(DateTime, default=datetime.utcnow)
+
 
     contacts = relationship(
         "ClientContactPerson",
@@ -218,6 +253,15 @@ class TaskAssignment(Base):
     return_email = Column(String, nullable=True)
     additional_notes = Column(Text, nullable=True)           # For EditorJS JSON
     additional_attachments = Column(String, nullable=True)   # Comma-separated filenames
+
+    # Hierarchy and device-collection workflow
+    member_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    # collection -> proof_submitted -> approved   (or proof_rejected -> proof_submitted again)
+    # NULL = older assignment, treated as approved
+    stage = Column(String(30), default="collection")
+    timeline_start = Column(DateTime, nullable=True)
+    timeline_end = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
     # No test_type, created_at, updated_at here
     subtasks = relationship(
         "SubTask",
@@ -318,3 +362,45 @@ class ProjectSubtaskExecution(Base):
 
 
     
+
+# ====================== DEVICE PROOF ======================
+class DeviceProof(Base):
+    """What the engineer records when collecting (or returning) a device."""
+    __tablename__ = "device_proofs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    assignment_id = Column(Integer, ForeignKey("task_assignments.id"), nullable=False, index=True)
+    engineer_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    kind = Column(String(20), default="collection")          # collection | return
+
+    model_number = Column(String(100))
+    imei = Column(String(40))
+    device_photo = Column(String(255))                        # file names in the private Proofs folder
+    selfie = Column(String(255))
+    signature = Column(String(255))
+    signer_name = Column(String(150))
+
+    latitude = Column(Float, nullable=True)
+    longitude = Column(Float, nullable=True)
+    accuracy_m = Column(Float, nullable=True)
+    captured_at = Column(DateTime, default=datetime.utcnow)
+
+    status = Column(String(20), default="submitted")          # submitted | approved | rejected
+    review_note = Column(Text, nullable=True)
+    reviewed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    reviewed_at = Column(DateTime, nullable=True)
+
+
+# ====================== LOCATION LOG ======================
+class LocationPing(Base):
+    """Engineer location at key moments, and every few minutes while a job page is open."""
+    __tablename__ = "location_pings"
+
+    id = Column(Integer, primary_key=True, index=True)
+    assignment_id = Column(Integer, ForeignKey("task_assignments.id"), nullable=False, index=True)
+    engineer_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    event = Column(String(30))      # collection | task_start | subtask_start | subtask_end | task_end | ping
+    latitude = Column(Float, nullable=False)
+    longitude = Column(Float, nullable=False)
+    accuracy_m = Column(Float, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)

@@ -54,10 +54,45 @@ Open http://localhost:3000. API docs: http://127.0.0.1:8000/docs
 
 ## Logins
 
-| Who | Created by | Logs in with |
+| Who | How the account is made | Sees |
 |---|---|---|
-| Admin | `create_admin.py` | User ID + password |
-| Staff / Engineer | Admin → Add User | User ID + password |
-| Client | Admin → Add Client | Username + password |
+| **Super Admin** | `python create_admin.py` | Everything. Approves sign-ups, gives projects to members, adds members and customers |
+| **Tionix Member** | Super Admin → Add User → *Tionix Member* | Only the projects given to them, and only their own engineers |
+| **Engineer** | Signs up on the login page (or Super Admin → Add User → *Engineer*) | Only the tasks assigned to them |
+| **Customer** | Signs up on the login page (or Super Admin → Add Client) | Only their own projects. Never sees engineer details |
 
 Everyone uses the same login page; the app sends each role to its own dashboard.
+New sign-ups stay **waiting for approval** until the Super Admin approves them
+(Menu → *Sign-up approvals*). An engineer is approved by choosing the member they work under and their day rates.
+
+Older accounts keep working: `admin` counts as Super Admin and `user` counts as Tionix Member.
+If someone was logged in before this update, they are asked to log in once more.
+
+## How a job flows
+
+1. **Customer** creates a project.
+2. **Super Admin** gives it to a Tionix member (Menu → *Project inbox*).
+3. **Member** assigns an engineer (*Assign Task*). The task is now at stage *Collect device*.
+4. **Engineer** opens the task → *Collect device*: model number, IMEI, device photo, selfie,
+   signature and name of the person handing over, and location. Then *Submit proof*.
+5. **Member** checks it (Menu → *Device proof check*): approve and set the timeline, or reject with a reason
+   (the engineer then submits again).
+6. **Member** starts the task (*Manage Task*). Starting is blocked until the proof is approved.
+7. **Engineer** works through the subtasks. Their location is saved when they accept, start/finish a subtask,
+   finish, and every 2 minutes while the task page is open.
+
+Tasks assigned before this update count as already approved, so they carry on as before.
+
+Proof photos, selfies, signatures and ID proofs are saved in the private folder `PrivateFiles/`
+(next to `backend`), never in the public `Documents` folder. Only people allowed to see that task can open them.
+
+## English / 中文
+
+Every page has an *English / 中文* switch (login page, top bar, and the bottom of the menu).
+The choice is remembered for the account. Translations live in `frontend/src/i18n/zh.js`;
+any text not there yet simply shows in English.
+
+## Location needs HTTPS
+
+Phones and browsers only share location on **https://** sites (or `localhost`).
+On the live server, make sure the site runs on HTTPS or engineers cannot submit proof.

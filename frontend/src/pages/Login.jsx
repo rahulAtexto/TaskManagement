@@ -186,8 +186,12 @@
 
 import React, { useState } from "react";
 import axios from "axios";
+import { Link } from "react-router-dom";
+import { useT, useI18n, LanguageSwitcher } from "../i18n";
 
 const Login = ({ setAuth, setRole }) => {
+  const t = useT();
+  const { setLang } = useI18n();
   const [fields, setFields] = useState({
     user_id: "",
     password: "",
@@ -205,7 +209,7 @@ const Login = ({ setAuth, setRole }) => {
   const handleLogin = async (e) => {
     e.preventDefault();
     if (!fields.user_id.trim() || !fields.password) {
-      setError("Please enter User ID and password");
+      setError(t("Please enter User ID and password"));
       return;
     }
 
@@ -218,17 +222,20 @@ const Login = ({ setAuth, setRole }) => {
         password: fields.password,
       });
 
-      const { access_token, role: receivedRole } = res.data;
+      const { access_token, role: receivedRole, name, language } = res.data;
 
       localStorage.setItem("token", access_token);
       localStorage.setItem("role", receivedRole.toLowerCase());
+      if (name) localStorage.setItem("name", name);
+      // the account remembers its language
+      if (language) setLang(language, { saveToAccount: false });
 
       setRole(receivedRole.toLowerCase());
       setAuth(true);
     } catch (err) {
       const msg =
         err.response?.data?.detail || "Invalid credentials or server error";
-      setError(msg);
+      setError(t(msg));
     } finally {
       setLoading(false);
     }
@@ -297,6 +304,7 @@ const Login = ({ setAuth, setRole }) => {
 </style>
 
       {/* 💳 CARD */}
+   <div className="absolute top-4 right-4 z-20"><LanguageSwitcher /></div>
    <div className="relative z-10 w-full max-w-[320px] bg-white/85 backdrop-blur-xl border border-gray-200 rounded-xl shadow-xl px-6 py-6 pt-20">
       <div className="flex flex-col items-center mb-5 pt-1">
          <img
@@ -307,9 +315,9 @@ const Login = ({ setAuth, setRole }) => {
 
 
           <h2 className="text-gray-800 text-lg font-semibold mt-3">
-            Welcome Back
+            {t("Welcome Back")}
           </h2>
-          <p className="text-gray-500 text-xs mt-1">Sign in to continue</p>
+          <p className="text-gray-500 text-xs mt-1">{t("Sign in to continue")}</p>
         </div>
 
         {error && (
@@ -326,7 +334,7 @@ const Login = ({ setAuth, setRole }) => {
             value={fields.user_id}
             onChange={handleChange}
             disabled={loading}
-            placeholder="User ID"
+            placeholder={t("User ID")}
             className="w-full px-3 py-2.5 rounded-md bg-gray-50 border border-gray-300 text-gray-800 placeholder-gray-400 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none transition"
           />
 
@@ -337,7 +345,7 @@ const Login = ({ setAuth, setRole }) => {
               value={fields.password}
               onChange={handleChange}
               disabled={loading}
-              placeholder="Password"
+              placeholder={t("Password")}
               className="w-full px-3 py-2.5 rounded-md bg-gray-50 border border-gray-300 text-gray-800 placeholder-gray-400 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none pr-12"
             />
 
@@ -346,7 +354,7 @@ const Login = ({ setAuth, setRole }) => {
               onClick={() => setShowPassword(!showPassword)}
               className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-blue-600 hover:text-blue-500"
             >
-              {showPassword ? "Hide" : "Show"}
+              {showPassword ? t("Hide") : t("Show")}
             </button>
           </div>
 
@@ -359,9 +367,21 @@ const Login = ({ setAuth, setRole }) => {
                 : "bg-blue-600 hover:bg-blue-500 active:scale-[0.98]"
             } text-white`}
           >
-            {loading ? "Signing..." : "Login"}
+            {loading ? t("Signing...") : t("Login")}
           </button>
         </form>
+
+        <div className="mt-5 pt-4 border-t border-gray-200 text-center space-y-2">
+          <p className="text-[11px] text-gray-500">{t("New here?")}</p>
+          <div className="grid grid-cols-2 gap-2">
+            <Link to="/signup/customer" className="py-2 rounded-md border border-blue-200 text-blue-700 text-xs font-medium hover:bg-blue-50">
+              {t("Customer sign-up")}
+            </Link>
+            <Link to="/signup/engineer" className="py-2 rounded-md border border-blue-200 text-blue-700 text-xs font-medium hover:bg-blue-50">
+              {t("Engineer sign-up")}
+            </Link>
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -438,7 +438,7 @@ function UserList() {
       };
 
       await axios.put(
-        `http:/api/users/${editingId}`,
+        `/api/users/${editingId}`,
         payload,
         {
           headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
@@ -515,7 +515,7 @@ function UserList() {
 
                     <td className="px-5 py-3">
                       <span className="bg-blue-100 text-blue-700 px-2 py-1 rounded-full text-xs">
-                        {u.user_type}
+                        {{ superadmin: "Super Admin", admin: "Super Admin", member: "Tionix Member", user: "Tionix Member", engineer: "Engineer" }[u.user_type] || u.user_type}
                       </span>
                     </td>
 

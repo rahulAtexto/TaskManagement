@@ -15,8 +15,8 @@ from slowapi.errors import RateLimitExceeded
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
-from routes import user_routes
-models.Base.metadata.create_all(bind=engine)
+import migrations
+migrations.run(engine)
 
 app = FastAPI()
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -64,5 +64,8 @@ async def global_exception_handler(request: Request, exc: Exception):
         content={"detail": "Internal server error. Please try again later."}
     )
 app.include_router(user_routes.router)
+
+from routes import workflow_routes
+app.include_router(workflow_routes.router)
 
 

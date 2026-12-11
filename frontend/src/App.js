@@ -29,19 +29,30 @@ import ManageTaskList from "./pages/ManageTaskList.jsx";
 import TaskReport from "./pages/TaskReport.jsx";
 import SubtleBackground from "./components/SubtleBackground.jsx";
 import Footer from "./components/Footer";
+import Signup from "./pages/Signup.jsx";
+import Signups from "./pages/Signups.jsx";
+import ProjectInbox from "./pages/ProjectInbox.jsx";
+import CollectDevice from "./pages/CollectDevice.jsx";
+import ProofReview from "./pages/ProofReview.jsx";
 
 import { PopupProvider } from "./utils/PopupContext";
+import { LanguageProvider } from "./i18n";
+
+// Roles: superadmin (top), member (Tionix member), engineer, client (customer)
+const KNOWN_ROLES = ["superadmin", "member", "engineer", "client"];
 
 function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(() => !!localStorage.getItem("token"));
   const [role, setRole] = useState(() => localStorage.getItem("role") || null);
+  const isSuper = role === "superadmin";
+  const isStaff = role === "superadmin" || role === "member";
 
-  // Clean invalid auth data
+  // Clean invalid auth data (older logins used the role "user": log in again)
   useEffect(() => {
     const token = localStorage.getItem("token");
     const savedRole = localStorage.getItem("role");
 
-    if (!token || !savedRole) {
+    if (!token || !savedRole || !KNOWN_ROLES.includes(savedRole)) {
       localStorage.removeItem("token");
       localStorage.removeItem("role");
       setIsAuthenticated(false);
@@ -54,6 +65,7 @@ function App() {
     if (!value) {
       localStorage.removeItem("token");
       localStorage.removeItem("role");
+      localStorage.removeItem("name");
     }
   };
 
@@ -74,9 +86,14 @@ function App() {
   };
 
   return (
+    <LanguageProvider>
     <PopupProvider>
       <BrowserRouter>
         <Routes>
+          {/* Public sign-up (stays pending until the Super Admin approves) */}
+          <Route path="/signup/customer" element={<Signup kind="customer" />} />
+          <Route path="/signup/engineer" element={<Signup kind="engineer" />} />
+
           {/* Login Route */}
           <Route
             path="/login"
@@ -104,7 +121,7 @@ function App() {
             {/* Dashboards */}
             <Route
               path="/dashboard"
-              element={role === "user" ? <Dashboard /> : <Navigate to={getDefaultRoute()} replace />}
+              element={isStaff ? <Dashboard /> : <Navigate to={getDefaultRoute()} replace />}
             />
 
             <Route
@@ -129,15 +146,15 @@ function App() {
             {role === "engineer" && (
               <>
                 <Route path="/perform-task/:taskId" element={<PerformTask />} />
+                <Route path="/collect-device/:taskId" element={<CollectDevice />} />
                 <Route path="/completed-task/:taskId" element={<CompletedTask />} />
               </>
             )}
 
-            {/* Admin Routes */}
-            {role === "user" && (
+            {/* Super Admin only */}
+            {isSuper && (
               <>
                 <Route path="/add-user" element={<UserAdd />} />
-                <Route path="/user-list" element={<UserList />} />
                 <Route path="/add-department" element={<AddDepartment />} />
                 <Route path="/department-list" element={<DepartmentList />} />
                 <Route path="/add-city" element={<AddCity />} />
@@ -146,6 +163,16 @@ function App() {
                 <Route path="/location-list" element={<LocationList />} />
                 <Route path="/add-client" element={<ClientAdd />} />
                 <Route path="/client-list" element={<ClientList />} />
+                <Route path="/signups" element={<Signups />} />
+                <Route path="/project-inbox" element={<ProjectInbox />} />
+              </>
+            )}
+
+            {/* Super Admin and Tionix members */}
+            {isStaff && (
+              <>
+                <Route path="/user-list" element={<UserList />} />
+                <Route path="/proof-review" element={<ProofReview />} />
                 <Route path="/task-assign" element={<TaskAssign />} />
                 <Route path="/task-assign-list" element={<TaskAssignList />} />
                 <Route path="/manage-task" element={<ManageTask />} />
@@ -167,6 +194,7 @@ function App() {
         </Routes>
       </BrowserRouter>
     </PopupProvider>
+    </LanguageProvider>
   );
 }
 

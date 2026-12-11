@@ -148,8 +148,13 @@ import React, { useState, useEffect, useMemo } from "react";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
 import TopBar from "../components/TopBar";
+import { useT, STAGE_LABELS } from "../i18n";
+
+// Work can only start after the member approves the device-collection proof
+const needsProof = (stage) => stage === "collection" || stage === "proof_rejected";
 
 const EngineerDashboard = () => {
+  const t = useT();
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -218,7 +223,7 @@ const EngineerDashboard = () => {
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
-        <div className="text-lg text-gray-600">Loading your tasks...</div>
+        <div className="text-lg text-gray-600">{t("Loading your tasks...")}</div>
       </div>
     );
   }
@@ -367,22 +372,38 @@ const EngineerDashboard = () => {
                             : "bg-amber-100 text-amber-700"
                         }`}
                       >
-                        {task.isCompleted ? "Completed" : "In Progress"}
+                        {task.isCompleted ? t("Completed") : t("In Progress")}
                       </span>
                     </div>
 
                     <div className="space-y-4 text-sm">
+                      {!task.isCompleted && task.stage && (
+                        <div className="flex justify-between">
+                          <span className="text-gray-500">{t("Stage")}</span>
+                          <span className={`font-medium ${needsProof(task.stage) ? "text-amber-700" : task.stage === "proof_submitted" ? "text-blue-700" : "text-emerald-700"}`}>
+                            {t(STAGE_LABELS[task.stage] || task.stage)}
+                          </span>
+                        </div>
+                      )}
+                      {task.timeline_end && (
+                        <div className="flex justify-between">
+                          <span className="text-gray-500">{t("Timeline")}</span>
+                          <span className="font-medium text-gray-800">
+                            {new Date(task.timeline_start).toLocaleDateString()} → {new Date(task.timeline_end).toLocaleDateString()}
+                          </span>
+                        </div>
+                      )}
                       <div className="flex justify-between">
-                        <span className="text-gray-500">Rate</span>
+                        <span className="text-gray-500">{t("Rate")}</span>
                         <span className="font-semibold text-gray-900">₹{task.test_rate || 0}</span>
                       </div>
                       <div className="flex justify-between">
-                        <span className="text-gray-500">Return Mode</span>
+                        <span className="text-gray-500">{t("Return Mode")}</span>
                         <span className="font-medium text-gray-800">{task.return_mode || "—"}</span>
                       </div>
                       {task.deadline && (
                         <div className="flex justify-between">
-                          <span className="text-gray-500">Deadline</span>
+                          <span className="text-gray-500">{t("Deadline")}</span>
                           <span className="font-medium text-gray-800">
                             {new Date(task.deadline).toLocaleDateString('en-IN')}
                           </span>
@@ -393,12 +414,23 @@ const EngineerDashboard = () => {
 
                   {!task.isCompleted && (
                     <div className="border-t border-gray-100 bg-gray-50 px-6 py-5 flex justify-end">
-                      <button
-                        onClick={() => navigate(`/perform-task/${task.id}`)}
-                        className="px-8 py-3.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-2xl transition-all active:scale-95"
-                      >
-                        Continue Task →
-                      </button>
+                      {needsProof(task.stage) ? (
+                        <button
+                          onClick={() => navigate(`/collect-device/${task.id}`)}
+                          className="px-8 py-3.5 bg-amber-500 hover:bg-amber-600 text-white text-sm font-semibold rounded-2xl transition-all active:scale-95"
+                        >
+                          📷 {t("Collect device")}
+                        </button>
+                      ) : task.stage === "proof_submitted" ? (
+                        <span className="px-4 py-3 text-sm text-blue-700">{t("Waiting for your member to check the proof")}</span>
+                      ) : (
+                        <button
+                          onClick={() => navigate(`/perform-task/${task.id}`)}
+                          className="px-8 py-3.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-2xl transition-all active:scale-95"
+                        >
+                          {t("Continue Task →")}
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
