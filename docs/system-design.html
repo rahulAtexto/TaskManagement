@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TaskManagement system design</title>
+<meta name="claude:search" content="A plain-language system design guide for a mobile-testing task management app. It shows diagrams of the architecture, the three roles (admin, client, engineer), a project's life from request to report, the login flow, how one click travels through the code, and the database tables. Styled like an engineering datasheet with a cobalt title strip and clean line diagrams.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a technical explainer for a beginner, calm and exact
+   IDEA an engineering datasheet for the app: one strip, then exact labelled drawings
+   PICTURE the three-zone architecture drawing (browser, backend, storage) in the first screen
+   COLOUR white / night #0a0d18, black ink, cobalt strip; admin cobalt, client magenta, engineer orange
+   TYPE Space Grotesk 600 for titles + Inter for text
+   LAYOUT cobalt title strip, architecture drawing full width, then sections each with text beside or above a drawing; phones scroll wide drawings sideways */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0b0d14,#e8ebf5);--mute:light-dark(#4a5068,#a3aac2);--zone:light-dark(#eef2ff,#141a33);--card:light-dark(#ffffff,#0f1428);--line:light-dark(#b9c3e6,#34406e);--blue:light-dark(#1240e0,#7d96ff);--strip:#1240e0;--pink:light-dark(#c8106f,#ff6fb0);--orange:light-dark(#c25e00,#ffa24d)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;letter-spacing:-.02em;line-height:1.08;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,5vw,48px)}
+h2{font-size:clamp(24px,3vw,32px);margin-bottom:10px}
+h3{font-size:19px;margin-bottom:6px}
+p{margin:0 0 12px;max-width:70ch}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.strip{background:var(--strip);color:#fff}
+.strip p{font-size:18px;opacity:.95;margin-top:14px}
+.nav{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:22px}
+.nav a{color:#fff;font-size:15px;text-decoration-thickness:1px;text-underline-offset:3px}
+.zone{background:var(--zone)}
+.scroll{overflow-x:auto}
+figure{margin:18px 0 0}
+figcaption{color:var(--mute);font-size:14px;margin-top:8px;max-width:80ch}
+svg.d{display:block;width:100%;height:auto;min-width:740px;color:var(--ink);font-family:Inter,system-ui,sans-serif}
+svg .z{fill:var(--zone);stroke:var(--line)}
+.zone svg .z{fill:var(--card)}
+svg .b{fill:var(--card);stroke:var(--line);stroke-width:1.5}
+.zone svg .b{fill:var(--bg)}
+svg .hl{fill:var(--blue);stroke:none}
+svg .ln{fill:none;stroke:currentColor;stroke-width:1.6}
+svg .t{fill:currentColor;font-size:15px;font-weight:600}
+svg .s{fill:var(--mute);font-size:12.5px}
+svg .w{fill:#fff;font-size:15px;font-weight:600}
+svg .ws{fill:#fff;font-size:12.5px;opacity:.9}
+svg .lab{fill:currentColor;font-size:12.5px;paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+.zone svg .lab{stroke:var(--zone)}
+svg .zt{fill:var(--mute);font-size:13px;font-weight:600}
+.roles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:18px}
+.role{background:var(--card);border:1px solid var(--line);border-top:6px solid var(--c);padding:18px 18px 8px}
+.role ul{margin:0;padding-left:18px}
+.role li{margin-bottom:6px}
+.role .who{color:var(--mute);font-size:14px;margin-bottom:10px}
+.chain{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-top:18px;counter-reset:c}
+.step{background:var(--card);border:1px solid var(--line);padding:14px;position:relative}
+.step b{display:block;font-family:"Space Grotesk",Inter,sans-serif;font-size:16px;margin-bottom:4px}
+.step span{color:var(--mute);font-size:14px}
+.step code{font-size:13px}
+.step:not(:last-child)::after{content:"\2192";position:absolute;right:-12px;top:50%;transform:translate(50%,-50%);color:var(--blue);font-weight:700;font-size:18px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:28px;align-items:start}
+table{border-collapse:collapse;width:100%;margin-top:14px;font-size:15px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600}
+td.n{white-space:nowrap;font-variant-numeric:tabular-nums}
+code{font:13.5px ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.tag{display:inline-block;padding:1px 8px;border-radius:10px;font-size:13px;font-weight:600;color:#fff;background:var(--c);white-space:nowrap}
+.note{border-left:4px solid var(--blue);padding:10px 14px;background:var(--zone);margin-top:16px;max-width:80ch}
+@media(max-width:900px){.chain{grid-template-columns:repeat(3,minmax(0,1fr))}.step:nth-child(3)::after{display:none}.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.roles,.chain{grid-template-columns:minmax(0,1fr)}.step::after{display:none}table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--mute)}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band strip">
+<div class="wrap">
+<h1>How TaskManagement works</h1>
+<p>Three kinds of people share one app: <b>admins</b> hand out the work, <b>clients</b> ask for testing, <b>engineers</b> do it. A React website in the browser talks to a Python (FastAPI) backend, and the backend keeps everything in a PostgreSQL database.</p>
+<nav class="nav" aria-label="Sections">
+<a href="#big-picture">Big picture</a><a href="#roles">Who does what</a><a href="#lifecycle">A project's life</a><a href="#login">Login</a><a href="#one-click">One click</a><a href="#database">Database</a><a href="#map">Where the code is</a>
+</nav>
+</div>
+</header>
+
+<section class="band" id="big-picture">
+<div class="wrap">
+<h2>The big picture: three parts</h2>
+<p>Everything you see is the <b>frontend</b>. Everything that decides and saves is the <b>backend</b>. Everything remembered lives in <b>storage</b>.</p>
+<figure>
+<div class="scroll">
+<svg class="d" viewBox="0 0 960 350" role="img" aria-label="Architecture: browser pages send requests to the FastAPI backend, which reads and writes the PostgreSQL database and saves uploaded files to the Documents folder.">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<rect class="z" x="20" y="20" width="250" height="310" rx="10"/>
+<text class="zt" x="40" y="48">Browser · React · port 3000</text>
+<rect class="b" x="40" y="70" width="210" height="66" rx="6"/><text class="t" x="56" y="98">Admin &amp; staff pages</text><text class="s" x="56" y="120">UserAdd, AssignTask, ManageTask…</text>
+<rect class="b" x="40" y="150" width="210" height="66" rx="6"/><text class="t" x="56" y="178">Client pages</text><text class="s" x="56" y="200">ClientDashboard, AddProjects…</text>
+<rect class="b" x="40" y="230" width="210" height="66" rx="6"/><text class="t" x="56" y="258">Engineer pages</text><text class="s" x="56" y="280">EngineerDashboard, TaskPerform</text>
+
+<rect class="z" x="350" y="20" width="290" height="310" rx="10"/>
+<text class="zt" x="370" y="48">Backend · Python FastAPI · port 8000</text>
+<rect class="b" x="370" y="64" width="250" height="44" rx="6"/><text class="t" x="386" y="92">main.py <tspan class="s">starts the app</tspan></text>
+<rect class="hl" x="370" y="120" width="250" height="78" rx="6"/><text class="w" x="386" y="150">routes/user_routes.py</text><text class="ws" x="386" y="172">all the business logic:</text><text class="ws" x="386" y="189">login, users, projects, tasks</text>
+<rect class="b" x="370" y="210" width="120" height="54" rx="6"/><text class="t" x="384" y="234">schemas.py</text><text class="s" x="384" y="253">checks input</text>
+<rect class="b" x="500" y="210" width="120" height="54" rx="6"/><text class="t" x="514" y="234">models.py</text><text class="s" x="514" y="253">table shapes</text>
+<rect class="b" x="370" y="276" width="250" height="40" rx="6"/><text class="t" x="386" y="301">database.py <tspan class="s">reads .env, connects</tspan></text>
+
+<rect class="z" x="720" y="20" width="220" height="310" rx="10"/>
+<text class="zt" x="740" y="48">Storage</text>
+<path class="b" d="M740 92 a90 14 0 0 1 180 0 v96 a90 14 0 0 1 -180 0z"/><path class="ln" d="M740 92 a90 14 0 0 0 180 0" style="stroke:var(--line)"/>
+<text class="t" x="760" y="140">PostgreSQL</text><text class="s" x="760" y="162">database "Taskmanagement"</text>
+<rect class="b" x="740" y="232" width="180" height="70" rx="6"/><text class="t" x="756" y="261">Documents/ folder</text><text class="s" x="756" y="283">uploaded attachments</text>
+
+<line class="ln" x1="252" y1="140" x2="368" y2="140" marker-end="url(#ar)"/><text class="lab" x="310" y="128" text-anchor="middle">request /api</text>
+<line class="ln" x1="368" y1="186" x2="252" y2="186" marker-end="url(#ar)"/><text class="lab" x="310" y="208" text-anchor="middle">JSON answer</text>
+<line class="ln" x1="622" y1="150" x2="738" y2="150" marker-end="url(#ar)"/><text class="lab" x="680" y="140" text-anchor="middle">read / write</text>
+<line class="ln" x1="622" y1="262" x2="738" y2="262" marker-end="url(#ar)"/><text class="lab" x="680" y="252" text-anchor="middle">save files</text>
+</svg>
+</div>
+<figcaption>When you run it locally you open two terminals: <code>npm start</code> serves the pages on port 3000, and <code>uvicorn main:app</code> runs the backend on port 8000. <code>frontend/src/setupProxy.js</code> forwards every <code>/api</code> call from 3000 to 8000.</figcaption>
+</figure>
+</div>
+</section>
+
+<section class="band zone" id="roles">
+<div class="wrap">
+<h2>Who does what</h2>
+<p>Everyone uses the same login page. What they can see afterwards depends on who they are.</p>
+<div class="roles">
+<div class="role" style="--c:var(--blue)"><h3>Admin / staff</h3><div class="who">Your company's office people. Created on Add User with type "User", or by <code>create_admin.py</code>.</div>
+<ul><li>Adds staff and engineers, and ticks each staff member's permissions</li><li>Adds clients, which gives them a login (Master Data → Client)</li><li>Adds subtasks: the test steps</li><li>Assigns a project to an engineer</li><li>Starts and ends the job on Manage Task</li><li>Reads task reports</li></ul></div>
+<div class="role" style="--c:var(--pink)"><h3>Client</h3><div class="who">Your customer. The admin creates their username and password.</div>
+<ul><li>Sees their dashboard: total, active, delayed and completed projects</li><li>Creates a project (a testing request), with files</li><li>Sees only their own projects</li><li>Opens each project's report and downloads it as Excel</li></ul></div>
+<div class="role" style="--c:var(--orange)"><h3>Engineer</h3><div class="who">Your tester. Created on Add User with type "Engineer", with daily rates.</div>
+<ul><li>Sees only the tasks assigned to them</li><li>Accepts a task once the admin has started it</li><li>Starts and ends each test step, with remarks</li><li>Their times feed the reports</li></ul></div>
+</div>
+</div>
+</section>
+
+<section class="band" id="lifecycle">
+<div class="wrap">
+<h2>A project's life, start to finish</h2>
+<p>One project moves through all three people. The colour shows who does each step.</p>
+<figure>
+<div class="scroll">
+<svg class="d" viewBox="0 50 960 180" role="img" aria-label="Project lifecycle: admin adds client, client creates project, admin assigns engineer, admin starts job, engineer accepts, engineer runs each subtask, project completes, admin and client read reports.">
+<line x1="60" y1="100" x2="900" y2="100" stroke="var(--line)" stroke-width="6" stroke-linecap="round"/>
+<g id="stations"></g>
+<g font-size="13">
+<circle cx="300" cy="210" r="7" fill="var(--blue)"/><text class="s" x="314" y="215">Admin</text>
+<circle cx="400" cy="210" r="7" fill="var(--pink)"/><text class="s" x="414" y="215">Client</text>
+<circle cx="500" cy="210" r="7" fill="var(--orange)"/><text class="s" x="514" y="215">Engineer</text>
+<circle cx="610" cy="210" r="7" fill="var(--ink)"/><text class="s" x="624" y="215">Automatic</text>
+</g>
+</svg>
+</div>
+<figcaption>The admin can end a shift before every step is done. The engineer then continues after the admin starts it again. A project counts as completed only when every chosen subtask has an end time.</figcaption>
+</figure>
+<div class="note"><b>Before any of this</b>, the admin adds the <b>subtasks</b> once (Master Data → Sub Task): the list of test steps, such as "Call test" or "Battery test", that later get picked for each project.</div>
+</div>
+</section>
+
+<section class="band zone" id="login">
+<div class="wrap">
+<h2>How login decides where you go</h2>
+<p>The backend looks in two tables, in order. The first match with the right password wins and sets your <b>role</b>; the page then opens that role's dashboard.</p>
+<figure>
+<div class="scroll">
+<svg class="d" viewBox="0 0 960 360" role="img" aria-label="Login flow: the login page sends the ID and password; the backend checks the users table first, then the Client table, and opens the admin, engineer or client dashboard, or shows Invalid credentials.">
+<defs><marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<rect class="b" x="20" y="110" width="180" height="96" rx="6"/><text class="t" x="36" y="140">Login page</text><text class="s" x="36" y="162">one box for ID,</text><text class="s" x="36" y="180">one for password</text><text class="s" x="36" y="198">Login.jsx</text>
+<rect class="b" x="260" y="45" width="230" height="74" rx="6"/><text class="t" x="276" y="74">1. Look in users table</text><text class="s" x="276" y="96">staff, admins, engineers</text>
+<rect class="b" x="260" y="185" width="230" height="74" rx="6"/><text class="t" x="276" y="214">2. Look in Client table</text><text class="s" x="276" y="236">customers</text>
+<rect class="b" x="640" y="20" width="300" height="52" rx="6" style="stroke:var(--blue)"/><text class="t" x="656" y="51">Staff / admin → /dashboard</text>
+<rect class="b" x="640" y="92" width="300" height="52" rx="6" style="stroke:var(--orange)"/><text class="t" x="656" y="123">Engineer → /engineer-dashboard</text>
+<rect class="b" x="640" y="196" width="300" height="52" rx="6" style="stroke:var(--pink)"/><text class="t" x="656" y="227">Client → /client-dashboard</text>
+<rect class="b" x="640" y="290" width="300" height="52" rx="6"/><text class="t" x="656" y="321">"Invalid credentials"</text>
+<polyline class="ln" points="200,158 228,158 228,82 258,82" marker-end="url(#ar2)"/><text class="lab" x="236" y="140">POST</text>
+<line class="ln" x1="490" y1="70" x2="638" y2="48" marker-end="url(#ar2)"/><text class="lab" x="498" y="44">found, type user</text>
+<line class="ln" x1="490" y1="100" x2="638" y2="118" marker-end="url(#ar2)"/><text class="lab" x="510" y="128">found, engineer</text>
+<line class="ln" x1="375" y1="119" x2="375" y2="183" marker-end="url(#ar2)"/><text class="lab" x="385" y="157">not found</text>
+<line class="ln" x1="490" y1="222" x2="638" y2="222" marker-end="url(#ar2)"/><text class="lab" x="510" y="212">found, password OK</text>
+<polyline class="ln" points="375,259 375,316 638,316" marker-end="url(#ar2)"/><text class="lab" x="385" y="290">not found</text>
+</svg>
+</div>
+<figcaption>On success the backend sends back a <b>token</b> (a signed pass that lasts 30 minutes) and the role. The browser keeps both, and sends the token with every later request so the backend knows who is asking. Code: <code>login()</code> in <code>user_routes.py</code>, line 170.</figcaption>
+</figure>
+</div>
+</section>
+
+<section class="band" id="one-click">
+<div class="wrap">
+<h2>What happens on one click</h2>
+<p>Every button works the same way. Here is "Create Client" travelling through the code.</p>
+<div class="chain">
+<div class="step"><b>Page</b><span>You fill the form in <code>AddClient.jsx</code> and click the button.</span></div>
+<div class="step"><b>Request</b><span>axios sends <code>POST /api/clients</code> with the data and your token.</span></div>
+<div class="step"><b>Route</b><span><code>@router.post("/clients")</code> in <code>user_routes.py</code> receives it.</span></div>
+<div class="step"><b>Checks</b><span><code>schemas.py</code> checks the fields. <code>require_permission</code> checks you may add clients.</span></div>
+<div class="step"><b>Save</b><span>A <code>models.Client</code> row is written to PostgreSQL. The password is stored scrambled.</span></div>
+<div class="step"><b>Answer</b><span>JSON comes back and the page shows "Client created successfully".</span></div>
+</div>
+<div class="note">To change any feature: find the page in <code>frontend/src/pages/</code>, look for the <code>/api/…</code> address it calls, then search <code>user_routes.py</code> for that address. That function is the logic.</div>
+</div>
+</section>
+
+<section class="band zone" id="database">
+<div class="wrap">
+<h2>What the database remembers</h2>
+<p>Each box is a table from <code>models.py</code>. Arrows show how rows point to each other.</p>
+<figure>
+<div class="scroll">
+<svg class="d" viewBox="0 0 960 470" role="img" aria-label="Database tables: users with user_permissions; Client with contact persons and projects; projects become task_assignments linked to an engineer and chosen subtasks; each assignment has execution shifts, which hold subtask timings.">
+<defs><marker id="ar3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g id="tables"></g>
+<line class="ln" x1="150" y1="150" x2="150" y2="88" marker-end="url(#ar3)"/><text class="lab" x="160" y="124">has permissions</text>
+<line class="ln" x1="600" y1="58" x2="688" y2="58" marker-end="url(#ar3)"/><text class="lab" x="644" y="48" text-anchor="middle">contacts</text>
+<line class="ln" x1="480" y1="86" x2="480" y2="148" marker-end="url(#ar3)"/><text class="lab" x="490" y="122">owns</text>
+<line class="ln" x1="480" y1="206" x2="480" y2="268" marker-end="url(#ar3)"/><text class="lab" x="490" y="242">is assigned</text>
+<polyline class="ln" points="150,206 150,298 358,298" marker-end="url(#ar3)"/><text class="lab" x="250" y="288" text-anchor="middle">is the engineer</text>
+<polyline class="ln" points="810,206 810,298 602,298" marker-end="url(#ar3)"/><text class="lab" x="706" y="288" text-anchor="middle">chosen steps</text>
+<line class="ln" x1="480" y1="326" x2="480" y2="388" marker-end="url(#ar3)"/><text class="lab" x="490" y="362">each shift</text>
+<line class="ln" x1="600" y1="418" x2="688" y2="418" marker-end="url(#ar3)"/><text class="lab" x="644" y="408" text-anchor="middle">step times</text>
+</svg>
+</div>
+<figcaption>The <code>task_assignment_subtasks</code> table sits on the "chosen steps" arrow: one row per step picked for a job. Department, City and Location are simple lists that don't link to anything yet.</figcaption>
+</figure>
+</div>
+</section>
+
+<section class="band" id="map">
+<div class="wrap">
+<h2>Where each module's code is</h2>
+<p>Line numbers are in <code>backend/routes/user_routes.py</code>. In VS Code press <b>Ctrl+G</b> and type the line.</p>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Module</th><th>Used by</th><th>Frontend page</th><th>Backend</th></tr></thead>
+<tbody id="rows"></tbody>
+</table>
+</div>
+</div>
+</section>
+
+<script>
+{
+const C={a:'var(--blue)',c:'var(--pink)',e:'var(--orange)',x:'var(--ink)'};
+const st=[['a','Admin adds','client login'],['c','Client creates','project'],['a','Admin assigns','engineer + steps'],['a','Admin starts','the job'],['e','Engineer','accepts'],['e','Engineer starts/ends','each subtask'],['x','Project','completed'],['a','Reports for','admin + client']];
+document.getElementById('stations').innerHTML=st.map((s,i)=>{const x=60+i*120;return `<circle cx="${x}" cy="100" r="16" fill="${C[s[0]]}"/><circle cx="${x}" cy="100" r="6" fill="var(--bg)"/><text class="t" x="${x}" y="146" text-anchor="middle" font-size="14">${s[1]}</text><text class="s" x="${x}" y="166" text-anchor="middle">${s[2]}</text>`}).join('');
+
+const tb=[[30,30,'user_permissions','what each staff member may do'],[30,150,'users','staff, admins, engineers'],[360,30,'Client','customers + their login'],[690,30,'ClientContactPerson','people at the client'],[360,150,'projects','testing requests'],[690,150,'subtasks','list of test steps'],[360,270,'task_assignments','project → engineer'],[360,390,'project_execution','shifts: start, accept, end'],[690,390,'project_subtask_execution','each step: start, end, remarks'],[30,390,'Department · City · Location','standalone lists']];
+document.getElementById('tables').innerHTML=tb.map(t=>`<rect class="b" x="${t[0]}" y="${t[1]}" width="240" height="56" rx="6"${t[2].includes('·')?' stroke-dasharray="5 4"':''}/><text class="t" x="${t[0]+14}" y="${t[1]+24}">${t[2]}</text><text class="s" x="${t[0]+14}" y="${t[1]+44}">${t[3]}</text>`).join('');
+
+const R=[['Login (everyone)','all','Login.jsx','login() · line 170'],['Who am I','all','TopBar.jsx','/me · line 215'],['Users (staff, engineers)','admin','UserAdd.jsx, UserList.jsx','lines 264–355'],['Clients','admin','AddClient.jsx, ClientList.jsx','lines 361–460'],['Subtasks (test steps)','admin','AddSubTask.jsx, SubTaskList.jsx','lines 1521–1570'],['Department, City, Location','admin','Add…/…List pages','lines 1238–1415'],['Create project','client','AddProjects.jsx','create_project() · line 572'],['Client dashboard + project list','client','ClientDashboard.jsx, ProjectList.jsx','/client-projects · line 672'],['Client project report','client','ProjectList.jsx','line 3100'],['Assign task','admin','AssignTask.jsx','assign_task() · line 825'],['Assigned / unassigned lists','admin','TaskAssignList.jsx','lines 2742, 2784'],['Start / end job','admin','ManageTask.jsx, ManageTaskList.jsx','lines 2351, 2569'],['My tasks','engineer','EngineerDashboard.jsx','/my-tasks · line 1849'],['Perform task','engineer','TaskPerform.jsx','lines 2400–2569'],['Task report','admin','TaskReport.jsx','line 2997'],['Database connection','—','—','database.py + backend/.env'],['First admin','—','—','create_admin.py']];
+const tag={admin:['Admin',C.a],client:['Client',C.c],engineer:['Engineer',C.e],all:['Everyone',C.x]};
+document.getElementById('rows').innerHTML=R.map(r=>{const t=tag[r[1]];const who=t?`<span class="tag" style="--c:${t[1]}${r[1]==='all'?';color:var(--bg)':''}">${t[0]}</span>`:'—';return `<tr><td>${r[0]}</td><td>${who}</td><td><code>${r[2]}</code></td><td class="n"><code>${r[3]}</code></td></tr>`}).join('');
+}
+</script>
+</body>
+</html>
