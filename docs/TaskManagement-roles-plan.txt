@@ -1,0 +1,223 @@
+WHO DOES WHAT IN TASKMANAGEMENT
+A plain-language plan for the new roles, device collection and privacy rules.
+For review before we build.
+
+======================================================================
+1. THE PLAN IN ONE MINUTE
+======================================================================
+
+- One person at the top.
+  Only the Super Admin deals with customers and decides which Tionix
+  member gets each job.
+
+- Engineers anywhere in the world.
+  Tionix members send their own engineers to collect devices and do the
+  testing, in India or any other country.
+
+- Everyone sees only their own work.
+  Customers never see engineers. Engineers never see each other's jobs.
+  Members never see each other's data.
+
+======================================================================
+2. WHO SITS WHERE
+======================================================================
+
+  Super Admin  (top level, sees everything)
+  |
+  |-- Customers  (create projects; talk only to the Super Admin)
+  |
+  '-- Tionix  (the organisation; more companies can join later)
+        |
+        |-- Tionix members  (get projects, check engineers, set timelines)
+        |
+        '-- Engineers  (also called "staff"; any number of people,
+                        anywhere in the world; collect and test devices)
+
+Note: "Staff" is not a separate group. It is just another name for the
+engineers.
+
+======================================================================
+3. WHAT EACH PERSON DOES AND SEES
+======================================================================
+
+SUPER ADMIN
+  Does: Creates customers. Gets every new project. Hands each project to
+        a Tionix member. Gives engineers to members.
+  Sees: Everything.
+
+CUSTOMER
+  Does: Creates projects (testing requests). Follows progress and
+        reports.
+  Sees: Only their own projects. Never any engineer or staff details.
+
+TIONIX MEMBER
+  Does: Checks their engineers' work. Picks the engineer for a job. Sets
+        the timeline. Starts the job.
+  Sees: Only the jobs given to them, and only their own engineers.
+
+ENGINEER
+  Does: Collects the device with proof. Does the testing steps.
+  Sees: Only the jobs given to them. Never another engineer's job.
+
+======================================================================
+4. A JOB'S JOURNEY, STEP BY STEP
+======================================================================
+
+  1. Customer       Creates a project. Only the Super Admin receives it.
+  2. Super Admin    Hands the project to a Tionix member.
+  3. Tionix member  Picks one of their own engineers to collect the
+                    device.
+  4. Engineer       Collects the device and records proof (see section 5).
+  5. Tionix member  Checks the proof. If it is fine, the engineer is
+                    approved.
+  6. Tionix member  Gives the job to that engineer and sets a timeline
+                    (start and end time).
+  7. Tionix member  Starts the job. From now on, the engineer's location
+                    is recorded while the job runs.
+  8. Engineer       Does each test step, with start time, end time and
+                    remarks.
+  9. Reports        Reach the member and the Super Admin. The customer
+                    sees progress and the report, with no engineer
+                    details.
+
+======================================================================
+5. PROOF THE ENGINEER RECORDS WHEN COLLECTING A DEVICE
+======================================================================
+
+  - Model number       Which device it is
+  - IMEI number        The phone's unique ID
+  - Device photo       Its condition at pickup
+  - Engineer's selfie  Who actually collected it
+  - Location           Where it was collected (taken automatically)
+  - E-signature        Signed on screen as proof of handover
+
+The member checks all six before the engineer is allowed to start
+testing.
+
+======================================================================
+6. WHO CAN SEE WHAT
+======================================================================
+
+                          Super    Tionix          Engineer       Customer
+                          Admin    member
+  ------------------------------------------------------------------------
+  Every customer and      Yes      No              No             No
+  every project
+
+  A project given to      Yes      Only their own  No             No
+  a member
+
+  Engineer names,         Yes      Only their      Only their     Never
+  photos, selfies,                 engineers       own
+  locations
+
+  A job's progress        Yes      Their jobs      Their jobs     Own projects,
+  and report                                                      no engineer
+                                                                  details
+
+These rules are checked by the server itself, not just hidden from the
+menus.
+
+======================================================================
+7. WHAT STAYS THE SAME
+======================================================================
+
+  - Test steps (subtasks): the list of steps like "Call test" or
+    "Battery test".
+  - Doing the job: accept, start and end each step, add remarks.
+  - Reports: times, hours and remarks for every step, with Excel
+    download.
+  - Project form: customers fill in the same form as today.
+  - One login page: everyone signs in in one place and lands on their
+    own screen.
+
+======================================================================
+8. TODAY'S APP VS. THE PLAN
+======================================================================
+
+  Top role
+    Today:   Any office user with the right ticks can handle customers.
+    Planned: Only the Super Admin.
+
+  Organisations
+    Today:   Don't exist.
+    Planned: Tionix now, more later.
+
+  Who gets a project
+    Today:   Office staff give it straight to any engineer.
+    Planned: Super Admin -> member -> their engineer.
+
+  Device collection proof
+    Today:   Only pickup type and a contact name.
+    Planned: Model, IMEI, photo, selfie, location, signature.
+
+  Checking the engineer
+    Today:   No check.
+    Planned: Member approves the proof first.
+
+  Timeline and live location
+    Today:   Not recorded.
+    Planned: Set by member; location recorded during the job.
+
+======================================================================
+9. PRIVACY GAPS FOUND IN TODAY'S APP
+======================================================================
+
+There are 6 places where someone can see or change data that isn't
+theirs:
+
+  1. A customer can see the list of all staff and engineers.
+  2. A customer can see every other customer's name and address.
+  3. A customer can see which engineer is on their job.
+  4. An engineer can open another engineer's job and report.
+  5. An engineer can see all projects, customers and staff.
+  6. Someone who is not logged in can start or stop any job.
+
+These were found by logging in as a customer and as a second engineer
+and trying each page. Recommended to fix first.
+
+======================================================================
+10. DECISIONS WE NEED
+======================================================================
+
+  1. Engineer ownership
+     Does each engineer belong to one member, or can any member use any
+     engineer?
+
+  2. What "verify" means
+     Checking the proof for each job, or also a one-time ID check
+     before any work?
+
+  3. Order of steps
+     Collect first, then assign the testing? Or assign first, then
+     collect?
+
+  4. Whose e-signature
+     The engineer's, or the customer's person handing over the device?
+
+  5. Live location
+     All the time during a job, or only at key moments (start, each
+     step, end)?
+     Note: a website can only record location while the engineer keeps
+     the page open on their phone. Recording in the background needs a
+     mobile app.
+
+  6. Returning the device
+     Should the same proof be taken when it goes back to the customer?
+
+  7. Today's roles
+     Admin -> Super Admin, office user -> Tionix member,
+     client -> customer, engineer stays engineer?
+
+Already decided: Tionix is the first organisation; more can be added
+later.
+
+======================================================================
+11. SUGGESTED ORDER OF WORK
+======================================================================
+
+  1. Close the 6 privacy gaps.
+  2. Agree the 7 decisions above.
+  3. Add Super Admin, organisations and members.
+  4. Add device collection proof and member approval.
+  5. Add timelines and location, then test with real engineers.
