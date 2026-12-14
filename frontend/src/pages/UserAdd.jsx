@@ -334,7 +334,8 @@ function UserAdd() {
     confirm_password: "",
     email: "",
     mobile_number: "",
-    user_type: "user",
+    user_type: localStorage.getItem("role") === "member" ? "engineer" : "member",
+    manager_id: "",
     ft_test_rate_per_day: "",
     retest_rate_per_day: "",
     is_active: true
@@ -346,12 +347,16 @@ function UserAdd() {
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState({});
 
+  // Permissions the Super Admin can give a Tionix member.
+  // A member only ever manages their own engineers and their own customers.
   const permissionModules = [
     { module: "User", permissions: ["user_add", "user_edit", "user_delete", "user_list"] },
     { module: "Client", permissions: ["client_add", "client_edit", "client_delete", "client_list"] },
     { module: "Sub Task", permissions: ["subtask_add", "subtask_edit", "subtask_delete", "subtask_list"] },
     { module: "Task", permissions: ["task_assign", "task_manage"] }
   ];
+  const isMemberAdding = localStorage.getItem("role") === "member";
+  const [members, setMembers] = useState([]);
 
   const canAdd = useMemo(() => 
     userPermissions.includes("user_add"), 
@@ -372,6 +377,9 @@ function UserAdd() {
 
   useEffect(() => {
     fetchUserPermissions();
+    if (localStorage.getItem("role") === "superadmin") axios.get("/api/members", { headers: { Authorization: `Bearer ${token}` } })
+      .then((res) => setMembers(res.data || []))
+      .catch(() => setMembers([]));
   }, [token]);
 
   const fetchUserPermissions = async () => {
@@ -426,6 +434,7 @@ function UserAdd() {
           ? Number(form.retest_rate_per_day) 
           : null,
         is_active: form.is_active,
+        manager_id: form.user_type === "engineer" && form.manager_id ? Number(form.manager_id) : null,
         permissions: form.user_type === "engineer" ? [] : selectedPermissions
       };
 
@@ -437,7 +446,7 @@ function UserAdd() {
 
       setForm({
         name: "", user_id: "", password: "", confirm_password: "",
-        email: "", mobile_number: "", user_type: "user",
+        email: "", mobile_number: "", user_type: isMemberAdding ? "engineer" : "member", manager_id: "",
         ft_test_rate_per_day: "", retest_rate_per_day: "", is_active: true
       });
       setSelectedPermissions([]);
@@ -571,13 +580,27 @@ function UserAdd() {
                 className="w-full px-3 py-2 rounded-lg border bg-gray-50 focus:ring-2 focus:ring-blue-500"
                 disabled={!canAdd}
               >
-                <option value="user">User</option>
+                {!isMemberAdding && <option value="member">Tionix Member</option>}
                 <option value="engineer">Engineer</option>
               </select>
             </div>
 
             {form.user_type === "engineer" && (
               <>
+                {!isMemberAdding && <div className="space-y-1">
+                  <label className="text-sm font-medium text-gray-600">
+                    Works under (Tionix member) <span className="text-red-500">*</span>
+                  </label>
+                  <select
+                    value={form.manager_id}
+                    onChange={(e) => setForm({ ...form, manager_id: e.target.value })}
+                    className="w-full px-3 py-2 rounded-lg border bg-gray-50 focus:ring-2 focus:ring-blue-500"
+                    disabled={!canAdd}
+                  >
+                    <option value="">Choose member</option>
+                    {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                  </select>
+                </div>}
                 {renderInput("FT Rate / Day", "ft_test_rate_per_day", "number", false)}
                 {renderInput("Retest Rate / Day", "retest_rate_per_day", "number", false)}
               </>
@@ -586,9 +609,9 @@ function UserAdd() {
         </div>
 
         {/* Permissions Section */}
-        {form.user_type === "user" && (
+        {form.user_type === "member" && (
           <div className="bg-white rounded-2xl shadow p-6">
-            <h3 className="text-md font-semibold text-gray-700 mb-4">Permissions (At least one required)</h3>
+            <h3 className="text-md font-semibold text-gray-700 mb-4">Permissions (Task Assign, Task Manage and lists are always on for members)</h3>
             <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
               {permissionModules.map((module, index) => (
                 <div key={index} className="border rounded-xl p-4 hover:shadow-md hover:border-blue-400 transition">

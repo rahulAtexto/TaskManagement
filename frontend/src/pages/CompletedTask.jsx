@@ -15,12 +15,12 @@ const CompletedTask = () => {
   const fetchData = async () => {
     try {
       const taskRes = await axios.get(
-        `http:/api/tasks/${taskId}`,
+        `/api/tasks/${taskId}`,
         { headers: { Authorization: `Bearer ${token}` } }
       );
 
       const historyRes = await axios.get(
-        `http:/api/tasks/${taskId}/history`,
+        `/api/tasks/${taskId}/history`,
         { headers: { Authorization: `Bearer ${token}` } }
       );
 

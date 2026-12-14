@@ -262,7 +262,7 @@ function SubTaskList() {
       const token = localStorage.getItem("token");
 
       await axios.delete(
-        `http:/api/subtasks/${id}`,
+        `/api/subtasks/${id}`,
         {
           headers: { Authorization: `Bearer ${token}` },
         }
@@ -302,7 +302,7 @@ function SubTaskList() {
       const token = localStorage.getItem("token");
 
       await axios.put(
-        `http:/api/subtasks/${editingId}`,
+        `/api/subtasks/${editingId}`,
         {
           test_type: testType,
           subtask_name: subtask,

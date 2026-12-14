@@ -15,8 +15,8 @@ from slowapi.errors import RateLimitExceeded
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
-from routes import user_routes
-models.Base.metadata.create_all(bind=engine)
+import migrations
+migrations.run(engine)
 
 app = FastAPI()
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -37,7 +37,9 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=[
     "http://trackmanagement.texto-qa.in",
-    "https://trackmanagement.texto-qa.in"
+    "https://trackmanagement.texto-qa.in",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
 ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -53,14 +55,17 @@ async def rate_limit_exceeded_handler(request: Request, exc: RateLimitExceeded):
 # ── Catch-all for unexpected errors (hide stack traces) ──
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
-    # Optional: log the real error here for debugging (never show to user)
-    # import logging
-    # logging.error(f"Unhandled exception: {exc}", exc_info=True)
+    # Print the real error in the terminal (the browser still only sees a generic message)
+    import traceback
+    traceback.print_exception(type(exc), exc, exc.__traceback__)
     
     return JSONResponse(
         status_code=500,
         content={"detail": "Internal server error. Please try again later."}
     )
 app.include_router(user_routes.router)
+
+from routes import workflow_routes
+app.include_router(workflow_routes.router)
 
 

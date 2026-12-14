@@ -1,0 +1,571 @@
+"""
+New workflow endpoints (rushi/renewtaskmanagement):
+
+  Sign-up        POST /api/signup/customer, POST /api/signup/engineer   (public, stays pending)
+  Approvals      GET  /api/signups, POST /api/signups/{kind}/{id}/approve|reject   (Super Admin)
+  Project inbox  GET  /api/members, POST /api/projects/{id}/member     (Super Admin gives a project to a member)
+  Device proof   POST /api/tasks/{id}/proof (engineer), GET /api/tasks/{id}/proofs,
+                 POST /api/proofs/{id}/review (member / Super Admin), GET /api/proofs/{id}/file/{which}
+  Location       POST /api/tasks/{id}/location (engineer), GET /api/tasks/{id}/locations
+  Language       PUT  /api/me/language
+
+Every rule about "who may see what" comes from access.py.
+"""
+import os
+import re
+import uuid
+from datetime import datetime
+from typing import Optional
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+import access
+import models
+from access import CLIENT, ENGINEER, MEMBER, SUPERADMIN, role_of
+from routes.user_routes import (
+    check_user_id_username_conflict,
+    get_current_user,
+    get_db,
+    limiter,
+    pwd_context,
+)
+
+router = APIRouter(prefix="/api", tags=["Workflow"])
+
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Private folders: NOT mounted as static files, only served through checked endpoints
+PROOF_DIR = os.path.join(os.path.dirname(BASE_DIR), "PrivateFiles", "Proofs")
+SIGNUP_DIR = os.path.join(os.path.dirname(BASE_DIR), "PrivateFiles", "Signups")
+os.makedirs(PROOF_DIR, exist_ok=True)
+os.makedirs(SIGNUP_DIR, exist_ok=True)
+
+IMAGE_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/heic": ".heic"}
+DOC_TYPES = {**IMAGE_TYPES, "application/pdf": ".pdf"}
+MAX_FILE_BYTES = 8 * 1024 * 1024  # 8 MB
+
+
+# ───────────────────────── helpers ─────────────────────────
+def _save_upload(upload: Optional[UploadFile], folder: str, allowed: dict, label: str, required=True):
+    if upload is None or not upload.filename:
+        if required:
+            raise HTTPException(400, f"{label} is required")
+        return None
+    ext = allowed.get((upload.content_type or "").lower())
+    if not ext:
+        raise HTTPException(400, f"{label}: this file type is not allowed")
+    data = upload.file.read(MAX_FILE_BYTES + 1)
+    if len(data) > MAX_FILE_BYTES:
+        raise HTTPException(400, f"{label}: file is larger than 8 MB")
+    if not data:
+        raise HTTPException(400, f"{label} is empty")
+    name = f"{uuid.uuid4().hex}{ext}"
+    with open(os.path.join(folder, name), "wb") as fh:
+        fh.write(data)
+    return name
+
+
+def _check_password(pw: str):
+    if len(pw) < 8 or not any(c.isupper() for c in pw) or not any(c.isdigit() for c in pw):
+        raise HTTPException(400, "Password needs at least 8 characters, one capital letter and one number")
+
+
+def _check_login_id(value: str) -> str:
+    value = (value or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_.\-]{3,50}", value):
+        raise HTTPException(400, "Login ID: 3–50 letters, numbers, dot, dash or underscore")
+    return value
+
+
+def _next_client_code(db: Session) -> str:
+    last = db.query(models.Client).order_by(models.Client.client_id.desc()).first()
+    try:
+        num = int((last.client_code or "CL0").replace("CL", "")) + 1 if last else 1
+    except ValueError:
+        num = (last.client_id or 0) + 1
+    return f"CL{num:04d}"
+
+
+def _lat_lng(latitude, longitude):
+    if latitude is None or longitude is None:
+        return None, None
+    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+        raise HTTPException(400, "Location is not valid")
+    return latitude, longitude
+
+
+# ───────────────────────── sign-up (public) ─────────────────────────
+@router.post("/signup/customer", status_code=201)
+@limiter.limit("5/minute")
+def signup_customer(
+    request: Request,
+    company_name: str = Form(...),
+    contact_name: str = Form(...),
+    email: str = Form(...),
+    mobile: str = Form(...),
+    country: str = Form(""),
+    city: str = Form(""),
+    address: str = Form(""),
+    username: str = Form(...),
+    password: str = Form(...),
+    language: str = Form("en"),
+    db: Session = Depends(get_db),
+):
+    username = _check_login_id(username)
+    _check_password(password)
+    if not company_name.strip() or not contact_name.strip():
+        raise HTTPException(400, "Company name and contact name are required")
+    if not re.fullmatch(r"\S+@\S+\.\S+", email.strip()):
+        raise HTTPException(400, "Please enter a valid email")
+    check_user_id_username_conflict(db, username)
+
+    client = models.Client(
+        client_code=_next_client_code(db),
+        client_name=company_name.strip(),
+        username=username,
+        password=pwd_context.hash(password),
+        address=address.strip() or None,
+        city=city.strip() or None,
+        country=country.strip() or None,
+        email=email.strip(),
+        mobile=mobile.strip(),
+        language="zh" if language == "zh" else "en",
+        status=access.PENDING,
+    )
+    db.add(client)
+    db.flush()
+    db.add(models.ClientContactPerson(
+        client_id=client.client_id, person_name=contact_name.strip(),
+        mobile_no=mobile.strip(), email_id=email.strip(),
+    ))
+    db.commit()
+    return {"message": "Thank you. Your account is waiting for approval."}
+
+
+@router.post("/signup/engineer", status_code=201)
+@limiter.limit("5/minute")
+def signup_engineer(
+    request: Request,
+    name: str = Form(...),
+    email: str = Form(...),
+    mobile: str = Form(...),
+    country: str = Form(...),
+    city: str = Form(""),
+    skills: str = Form(""),
+    user_id: str = Form(...),
+    password: str = Form(...),
+    language: str = Form("en"),
+    id_proof: UploadFile = File(...),
+    photo: UploadFile = File(...),
+    db: Session = Depends(get_db),
+):
+    user_id = _check_login_id(user_id)
+    _check_password(password)
+    if not name.strip():
+        raise HTTPException(400, "Name is required")
+    if not re.fullmatch(r"\S+@\S+\.\S+", email.strip()):
+        raise HTTPException(400, "Please enter a valid email")
+    check_user_id_username_conflict(db, user_id)
+    if db.query(models.User).filter(models.User.email == email.strip()).first():
+        raise HTTPException(400, "Email already exists")
+
+    id_file = _save_upload(id_proof, SIGNUP_DIR, DOC_TYPES, "ID proof")
+    photo_file = _save_upload(photo, SIGNUP_DIR, IMAGE_TYPES, "Photo")
+
+    engineer = models.User(
+        name=name.strip(),
+        user_id=user_id,
+        password=pwd_context.hash(password),
+        email=email.strip(),
+        mobile_number=mobile.strip(),
+        user_type=ENGINEER,
+        is_active=True,
+        status=access.PENDING,
+        country=country.strip(),
+        city=city.strip() or None,
+        skills=skills.strip()[:255] or None,
+        id_proof_file=id_file,
+        photo_file=photo_file,
+        language="zh" if language == "zh" else "en",
+        organization_id=access.default_organization_id(db),
+        ft_test_rate_per_day=0,
+        retest_rate_per_day=0,
+    )
+    db.add(engineer)
+    db.commit()
+    return {"message": "Thank you. Your account is waiting for approval."}
+
+
+# ───────────────────────── approvals (Super Admin) ─────────────────────────
+@router.get("/signups")
+def list_signups(status: str = "pending", db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    access.require_role(current_user, SUPERADMIN)
+    if status not in (access.PENDING, access.REJECTED):
+        raise HTTPException(400, "status must be pending or rejected")
+
+    customers = db.query(models.Client).filter(
+        models.Client.status == status, models.Client.deleted.isnot(True)
+    ).order_by(models.Client.client_id.desc()).all()
+    engineers = db.query(models.User).filter(
+        models.User.status == status, models.User.deleted.isnot(True)
+    ).order_by(models.User.id.desc()).all()
+
+    return {
+        "customers": [{
+            "id": c.client_id, "company_name": c.client_name, "username": c.username,
+            "email": c.email, "mobile": c.mobile, "country": c.country, "city": c.city,
+            "created_at": c.created_at,
+        } for c in customers],
+        "engineers": [{
+            "id": u.id, "name": u.name, "user_id": u.user_id, "email": u.email,
+            "mobile": u.mobile_number, "country": u.country, "city": u.city, "skills": u.skills,
+            "has_id_proof": bool(u.id_proof_file), "has_photo": bool(u.photo_file),
+            "created_at": u.created_at,
+        } for u in engineers],
+    }
+
+
+@router.get("/signups/engineer/{user_pk}/file/{which}")
+def signup_file(user_pk: int, which: str, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    """ID proof / photo of an engineer. Super Admin, or the engineer's own member."""
+    role = role_of(current_user)
+    eng = db.query(models.User).filter(models.User.id == user_pk).first()
+    if not eng or which not in ("id_proof", "photo"):
+        raise HTTPException(404, "Not found")
+    allowed = role == SUPERADMIN or (role == MEMBER and eng.manager_id == current_user.id) \
+        or (role == ENGINEER and eng.id == current_user.id)
+    if not allowed:
+        raise HTTPException(404, "Not found")
+    name = eng.id_proof_file if which == "id_proof" else eng.photo_file
+    path = os.path.join(SIGNUP_DIR, os.path.basename(name or ""))
+    if not name or not os.path.isfile(path):
+        raise HTTPException(404, "Not found")
+    return FileResponse(path)
+
+
+class EngineerApproval(BaseModel):
+    manager_id: int
+    ft_test_rate_per_day: float
+    retest_rate_per_day: float
+
+
+@router.post("/signups/customer/{client_id}/approve")
+def approve_customer(client_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    access.require_role(current_user, SUPERADMIN)
+    c = db.query(models.Client).filter(models.Client.client_id == client_id).first()
+    if not c:
+        raise HTTPException(404, "Not found")
+    c.status = access.ACTIVE
+    db.commit()
+    return {"message": "Customer approved"}
+
+
+@router.post("/signups/engineer/{user_pk}/approve")
+def approve_engineer(user_pk: int, body: EngineerApproval, db: Session = Depends(get_db),
+                     current_user=Depends(get_current_user)):
+    access.require_role(current_user, SUPERADMIN)
+    u = db.query(models.User).filter(models.User.id == user_pk, models.User.user_type == ENGINEER).first()
+    if not u:
+        raise HTTPException(404, "Not found")
+    member = db.query(models.User).filter(models.User.id == body.manager_id).first()
+    if not member or role_of(member) != MEMBER:
+        raise HTTPException(400, "Please choose a valid Tionix member")
+    if body.ft_test_rate_per_day <= 0 or body.retest_rate_per_day <= 0:
+        raise HTTPException(400, "Rates must be greater than 0")
+    u.manager_id = member.id
+    u.ft_test_rate_per_day = body.ft_test_rate_per_day
+    u.retest_rate_per_day = body.retest_rate_per_day
+    u.status = access.ACTIVE
+    u.is_active = True
+    db.commit()
+    return {"message": "Engineer approved"}
+
+
+@router.post("/signups/{kind}/{pk}/reject")
+def reject_signup(kind: str, pk: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    access.require_role(current_user, SUPERADMIN)
+    if kind == "customer":
+        row = db.query(models.Client).filter(models.Client.client_id == pk).first()
+    elif kind == "engineer":
+        row = db.query(models.User).filter(models.User.id == pk).first()
+    else:
+        raise HTTPException(404, "Not found")
+    if not row:
+        raise HTTPException(404, "Not found")
+    row.status = access.REJECTED
+    db.commit()
+    return {"message": "Sign-up rejected"}
+
+
+# ───────────────────────── project inbox (Super Admin) ─────────────────────────
+@router.get("/members")
+def list_members(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    access.require_role(current_user, SUPERADMIN)
+    rows = db.query(models.User).filter(
+        models.User.deleted.isnot(True),
+        models.User.user_type.in_(["member", "user"]),
+    ).order_by(models.User.name).all()
+    return [{"id": u.id, "name": u.name, "user_id": u.user_id, "is_active": u.is_active} for u in rows
+            if access.status_of(u) == access.ACTIVE]
+
+
+@router.get("/project-inbox")
+def project_inbox(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    """All projects with their customer and member, newest first (Super Admin)."""
+    access.require_role(current_user, SUPERADMIN)
+    projects = db.query(models.Project).order_by(models.Project.id.desc()).all()
+    clients = {c.client_id: c.client_name for c in db.query(models.Client).all()}
+    members = {u.id: u.name for u in db.query(models.User).all()}
+    return [{
+        "id": p.id, "project_id": p.project_id, "service": p.service,
+        "project_type": p.project_type, "country": p.country, "city": p.city,
+        "start_date": p.start_date, "deadline": p.deadline,
+        "client_id": p.client_id, "client_name": clients.get(p.client_id),
+        "member_id": p.member_id, "member_name": members.get(p.member_id),
+        "member_assigned_at": p.member_assigned_at,
+    } for p in projects]
+
+
+class MemberAssign(BaseModel):
+    member_id: int
+
+
+@router.post("/projects/{project_pk}/member")
+def assign_project_member(project_pk: int, body: MemberAssign, db: Session = Depends(get_db),
+                          current_user=Depends(get_current_user)):
+    access.require_role(current_user, SUPERADMIN)
+    project = db.query(models.Project).filter(models.Project.id == project_pk).first()
+    if not project:
+        raise HTTPException(404, "Project not found")
+    member = db.query(models.User).filter(models.User.id == body.member_id).first()
+    if not member or role_of(member) != MEMBER or access.status_of(member) != access.ACTIVE:
+        raise HTTPException(400, "Please choose a valid Tionix member")
+    project.member_id = member.id
+    project.member_assigned_at = datetime.utcnow()
+    # assignments already made on this project move with it
+    db.query(models.TaskAssignment).filter(
+        models.TaskAssignment.project_id == project.project_id
+    ).update({models.TaskAssignment.member_id: member.id}, synchronize_session=False)
+    db.commit()
+    return {"message": "Project given to member", "member_id": member.id}
+
+
+# ───────────────────────── device proof ─────────────────────────
+def _proof_out(p: models.DeviceProof, names: dict):
+    return {
+        "id": p.id, "assignment_id": p.assignment_id, "kind": p.kind,
+        "engineer_id": p.engineer_id, "engineer_name": names.get(p.engineer_id),
+        "model_number": p.model_number, "imei": p.imei, "signer_name": p.signer_name,
+        "latitude": p.latitude, "longitude": p.longitude, "accuracy_m": p.accuracy_m,
+        "captured_at": p.captured_at, "status": p.status, "review_note": p.review_note,
+        "reviewed_at": p.reviewed_at, "reviewed_by_name": names.get(p.reviewed_by),
+        "files": {k: f"/api/proofs/{p.id}/file/{k}" for k in ("device_photo", "selfie", "signature")},
+    }
+
+
+@router.post("/tasks/{task_id}/proof", status_code=201)
+def submit_proof(
+    task_id: int,
+    model_number: str = Form(...),
+    imei: str = Form(...),
+    signer_name: str = Form(...),
+    kind: str = Form("collection"),
+    latitude: Optional[float] = Form(None),
+    longitude: Optional[float] = Form(None),
+    accuracy_m: Optional[float] = Form(None),
+    device_photo: UploadFile = File(...),
+    selfie: UploadFile = File(...),
+    signature: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    task = access.get_assignment(db, current_user, task_id, roles=(ENGINEER,))
+    if kind not in ("collection", "return"):
+        raise HTTPException(400, "kind must be collection or return")
+    if kind == "collection" and access.stage_of(task) not in ("collection", "proof_rejected"):
+        raise HTTPException(400, "Collection proof was already submitted for this task")
+    imei = re.sub(r"\s", "", imei)
+    if not re.fullmatch(r"\d{14,17}", imei):
+        raise HTTPException(400, "IMEI must be 14–17 digits")
+    if not model_number.strip() or not signer_name.strip():
+        raise HTTPException(400, "Model number and the name of the person handing over are required")
+    latitude, longitude = _lat_lng(latitude, longitude)
+    if latitude is None:
+        raise HTTPException(400, "Location is required. Please allow location access.")
+
+    proof = models.DeviceProof(
+        assignment_id=task.id,
+        engineer_id=current_user.id,
+        kind=kind,
+        model_number=model_number.strip()[:100],
+        imei=imei,
+        signer_name=signer_name.strip()[:150],
+        device_photo=_save_upload(device_photo, PROOF_DIR, IMAGE_TYPES, "Device photo"),
+        selfie=_save_upload(selfie, PROOF_DIR, IMAGE_TYPES, "Selfie"),
+        signature=_save_upload(signature, PROOF_DIR, IMAGE_TYPES, "Signature"),
+        latitude=latitude, longitude=longitude, accuracy_m=accuracy_m,
+        captured_at=datetime.utcnow(),
+        status="submitted",
+    )
+    db.add(proof)
+    db.add(models.LocationPing(
+        assignment_id=task.id, engineer_id=current_user.id,
+        event="collection" if kind == "collection" else "return",
+        latitude=latitude, longitude=longitude, accuracy_m=accuracy_m,
+    ))
+    if kind == "collection":
+        task.stage = "proof_submitted"
+    db.commit()
+    db.refresh(proof)
+    return {"message": "Proof submitted. Your member will check it.", "id": proof.id, "stage": task.stage}
+
+
+@router.get("/tasks/{task_id}/proofs")
+def list_proofs(task_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    task = access.get_assignment(db, current_user, task_id)
+    proofs = db.query(models.DeviceProof).filter(
+        models.DeviceProof.assignment_id == task.id
+    ).order_by(models.DeviceProof.id.desc()).all()
+    ids = {p.engineer_id for p in proofs} | {p.reviewed_by for p in proofs if p.reviewed_by}
+    names = {u.id: u.name for u in db.query(models.User).filter(models.User.id.in_(ids)).all()} if ids else {}
+    return {
+        "stage": access.stage_of(task),
+        "timeline_start": task.timeline_start,
+        "timeline_end": task.timeline_end,
+        "proofs": [_proof_out(p, names) for p in proofs],
+    }
+
+
+@router.get("/proofs/pending")
+def pending_proofs(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    """Proofs waiting for review, for the member (or Super Admin)."""
+    access.require_role(current_user, SUPERADMIN, MEMBER)
+    visible = access.assignments_query(db, current_user).with_entities(models.TaskAssignment.id)
+    proofs = db.query(models.DeviceProof).filter(
+        models.DeviceProof.status == "submitted",
+        models.DeviceProof.assignment_id.in_(visible),
+    ).order_by(models.DeviceProof.id.desc()).all()
+    tasks = {t.id: t for t in db.query(models.TaskAssignment).filter(
+        models.TaskAssignment.id.in_([p.assignment_id for p in proofs] or [0])).all()}
+    names = {u.id: u.name for u in db.query(models.User).all()}
+    out = []
+    for p in proofs:
+        row = _proof_out(p, names)
+        row["project_id"] = tasks[p.assignment_id].project_id if p.assignment_id in tasks else None
+        out.append(row)
+    return out
+
+
+class ProofReview(BaseModel):
+    decision: str                       # approve | reject
+    note: Optional[str] = None
+    timeline_start: Optional[datetime] = None
+    timeline_end: Optional[datetime] = None
+
+
+@router.post("/proofs/{proof_id}/review")
+def review_proof(proof_id: int, body: ProofReview, db: Session = Depends(get_db),
+                 current_user=Depends(get_current_user)):
+    access.require_role(current_user, SUPERADMIN, MEMBER)
+    proof = db.query(models.DeviceProof).filter(models.DeviceProof.id == proof_id).first()
+    if not proof:
+        raise HTTPException(404, "Not found")
+    task = access.get_assignment(db, current_user, proof.assignment_id)
+    if proof.status != "submitted":
+        raise HTTPException(400, "This proof was already reviewed")
+
+    if body.decision == "approve":
+        if proof.kind == "collection":
+            if not body.timeline_start or not body.timeline_end:
+                raise HTTPException(400, "Please set the start and end of the timeline")
+            if body.timeline_end <= body.timeline_start:
+                raise HTTPException(400, "Timeline end must be after the start")
+            task.timeline_start = body.timeline_start
+            task.timeline_end = body.timeline_end
+            task.stage = "approved"
+        proof.status = "approved"
+    elif body.decision == "reject":
+        if not (body.note or "").strip():
+            raise HTTPException(400, "Please say why the proof is rejected")
+        proof.status = "rejected"
+        if proof.kind == "collection":
+            task.stage = "proof_rejected"
+    else:
+        raise HTTPException(400, "decision must be approve or reject")
+
+    proof.review_note = (body.note or "").strip() or None
+    proof.reviewed_by = current_user.id
+    proof.reviewed_at = datetime.utcnow()
+    db.commit()
+    return {"message": "Saved", "stage": access.stage_of(task), "status": proof.status}
+
+
+@router.get("/proofs/{proof_id}/file/{which}")
+def proof_file(proof_id: int, which: str, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    if which not in ("device_photo", "selfie", "signature"):
+        raise HTTPException(404, "Not found")
+    proof = db.query(models.DeviceProof).filter(models.DeviceProof.id == proof_id).first()
+    if not proof:
+        raise HTTPException(404, "Not found")
+    access.get_assignment(db, current_user, proof.assignment_id)   # customers get 403, others 404
+    name = getattr(proof, which)
+    path = os.path.join(PROOF_DIR, os.path.basename(name or ""))
+    if not name or not os.path.isfile(path):
+        raise HTTPException(404, "Not found")
+    return FileResponse(path, headers={"Cache-Control": "private, no-store"})
+
+
+# ───────────────────────── live location ─────────────────────────
+class LocationIn(BaseModel):
+    latitude: float
+    longitude: float
+    accuracy_m: Optional[float] = None
+    event: str = "ping"
+
+
+LOCATION_EVENTS = {"ping", "task_start", "subtask_start", "subtask_end", "task_end", "collection", "return"}
+
+
+@router.post("/tasks/{task_id}/location", status_code=201)
+@limiter.limit("60/minute")
+def add_location(request: Request, task_id: int, body: LocationIn, db: Session = Depends(get_db),
+                 current_user=Depends(get_current_user)):
+    task = access.get_assignment(db, current_user, task_id, roles=(ENGINEER,))
+    if body.event not in LOCATION_EVENTS:
+        raise HTTPException(400, "Unknown event")
+    lat, lng = _lat_lng(body.latitude, body.longitude)
+    db.add(models.LocationPing(
+        assignment_id=task.id, engineer_id=current_user.id, event=body.event,
+        latitude=lat, longitude=lng, accuracy_m=body.accuracy_m,
+    ))
+    db.commit()
+    return {"message": "ok"}
+
+
+@router.get("/tasks/{task_id}/locations")
+def list_locations(task_id: int, limit: int = 200, db: Session = Depends(get_db),
+                   current_user=Depends(get_current_user)):
+    task = access.get_assignment(db, current_user, task_id)
+    rows = db.query(models.LocationPing).filter(
+        models.LocationPing.assignment_id == task.id
+    ).order_by(models.LocationPing.id.desc()).limit(max(1, min(limit, 1000))).all()
+    return [{
+        "event": r.event, "latitude": r.latitude, "longitude": r.longitude,
+        "accuracy_m": r.accuracy_m, "created_at": r.created_at,
+    } for r in rows]
+
+
+# ───────────────────────── language ─────────────────────────
+class LanguageIn(BaseModel):
+    language: str
+
+
+@router.put("/me/language")
+def set_language(body: LanguageIn, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    if body.language not in ("en", "zh"):
+        raise HTTPException(400, "language must be en or zh")
+    current_user.language = body.language
+    db.commit()
+    return {"language": body.language}

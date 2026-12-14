@@ -18,10 +18,11 @@ import os
 from datetime import date
 from slowapi import Limiter
 from slowapi.util import get_remote_address
-from streamlit import json
 import json
 import models
 import schemas
+import access
+from access import role_of, SUPERADMIN, MEMBER, ENGINEER, CLIENT
 from database import SessionLocal
 import os
 import traceback
@@ -44,6 +45,10 @@ router = APIRouter(prefix="/api", tags=["Core"])
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 SECRET_KEY = os.getenv("SECRET_KEY")
+if not SECRET_KEY:
+    raise RuntimeError(
+        "SECRET_KEY is not set. Add SECRET_KEY=<any long random text> to backend/.env"
+    )
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 30
 
@@ -88,19 +93,24 @@ def get_current_user(
     except JWTError:
         raise HTTPException(status_code=401, detail="Invalid token")
 
-    if role in ["user", "engineer"]:
-        user = db.query(models.User).filter(
-            models.User.user_id == username
+    account = None
+    if role in ["user", "engineer", SUPERADMIN, MEMBER]:
+        account = db.query(models.User).filter(
+            models.User.user_id == username,
+            models.User.deleted.isnot(True)
         ).first()
-        if user:
-            return user
+        if account is not None and account.is_active is False:
+            account = None
 
-    elif role == "client":
-        client = db.query(models.Client).filter(
-            models.Client.username == username
+    elif role == CLIENT:
+        account = db.query(models.Client).filter(
+            models.Client.username == username,
+            models.Client.deleted.isnot(True)
         ).first()
-        if client:
-            return client
+
+    # Accounts waiting for approval (or rejected) cannot use the app
+    if account is not None and access.status_of(account) == access.ACTIVE:
+        return account
 
     raise HTTPException(status_code=401, detail="User not found")
 def check_user_id_username_conflict(
@@ -109,18 +119,28 @@ def check_user_id_username_conflict(
     exclude_user_id: int | None = None,
     exclude_client_id: int | None = None
 ):
+    if not identifier:
+        return
+
     if db.query(models.User).filter(
-        models.User.user_id == identifier,
+        func.lower(models.User.user_id) == identifier.lower(),
         models.User.id != exclude_user_id if exclude_user_id else True
     ).first():
         raise HTTPException(400, "This user ID is already taken")
 
     if db.query(models.Client).filter(
-        models.Client.username == identifier,
+        func.lower(models.Client.username) == identifier.lower(),
         models.Client.client_id != exclude_client_id if exclude_client_id else True
     ).first():
         raise HTTPException(400, "This username is already taken")
 
+
+
+# Tionix members can always do their own work, without extra ticks.
+# Anything else (user add/edit/delete, client add/edit/delete, subtasks...) is given
+# per member by the Super Admin. What a member can touch is still limited by access.py:
+# only their own engineers and the customers of their own projects.
+MEMBER_DEFAULT_PERMISSIONS = {"task_assign", "task_manage", "subtask_list", "user_list", "client_list"}
 
 
 def require_permission(permission_code: str):
@@ -128,16 +148,22 @@ def require_permission(permission_code: str):
         current_user = Depends(get_current_user),
         db: Session = Depends(get_db)
     ):
+        role = role_of(current_user)
 
-        # ✅ BLOCK CLIENTS
-        if not hasattr(current_user, "user_id"):
+        if role == SUPERADMIN:
+            return current_user
+
+        if role in (CLIENT, ENGINEER):
             raise HTTPException(
                 status_code=403,
-                detail="Clients are not allowed to perform this action"
+                detail="You are not allowed to perform this action"
             )
 
+        if permission_code in MEMBER_DEFAULT_PERMISSIONS:
+            return current_user
+
         has_perm = db.query(models.UserPermission).filter(
-            models.UserPermission.user_id == current_user.user_id,
+            models.UserPermission.user_id == current_user.id,
             models.UserPermission.permission_code == permission_code
         ).first() is not None
 
@@ -151,6 +177,24 @@ def require_permission(permission_code: str):
 
     return dependency
 
+def verify_password(plain_password: str, stored_password: str | None) -> bool:
+    """True when the password matches. Never raises, even if the stored value is not a valid hash."""
+    if not stored_password:
+        return False
+    try:
+        return pwd_context.verify(plain_password, stored_password)
+    except Exception:
+        return False
+
+
+def check_account_can_log_in(account):
+    status_value = access.status_of(account)
+    if status_value == access.PENDING:
+        raise HTTPException(status_code=403, detail="Your account is waiting for approval.")
+    if status_value == access.REJECTED:
+        raise HTTPException(status_code=403, detail="Your sign-up was not approved. Please contact us.")
+
+
 @router.post("/login", response_model=schemas.Token)
 @limiter.limit("10/minute")
 def login(
@@ -158,33 +202,46 @@ def login(
     login_data: schemas.LoginSchemaNoRole,
     db: Session = Depends(get_db)
 ):
-    identifier = login_data.user_id
+    # IDs are matched without caring about upper/lower case
+    # (PostgreSQL is case-sensitive, SQL Server was not)
+    identifier = login_data.user_id.strip()
+    lookup = identifier.lower()
 
     # Check Engineers & Admins (both in User table)
     user = db.query(models.User).filter(
-        models.User.user_id == identifier
+        func.lower(models.User.user_id) == lookup,
+        models.User.deleted.isnot(True)
     ).first()
 
-    if user and pwd_context.verify(login_data.password, user.password):
-        role = "engineer" if user.user_type == "engineer" else "user"
-        token = create_access_token({"sub": identifier, "role": role})
+    if user and verify_password(login_data.password, user.password):
+        check_account_can_log_in(user)
+        if user.is_active is False:
+            raise HTTPException(status_code=403, detail="This account is inactive. Contact the administrator.")
+        role = role_of(user)
+        token = create_access_token({"sub": user.user_id, "role": role})
         return {
             "access_token": token,
             "token_type": "bearer",
-            "role": role
+            "role": role,
+            "name": user.name,
+            "language": user.language or "en",
         }
 
     # Check Client
     client = db.query(models.Client).filter(
-        models.Client.username == identifier
+        func.lower(models.Client.username) == lookup,
+        models.Client.deleted.isnot(True)
     ).first()
 
-    if client and pwd_context.verify(login_data.password, client.password):
-        token = create_access_token({"sub": identifier, "role": "client"})
+    if client and verify_password(login_data.password, client.password):
+        check_account_can_log_in(client)
+        token = create_access_token({"sub": client.username, "role": CLIENT})
         return {
             "access_token": token,
             "token_type": "bearer",
-            "role": "client"
+            "role": CLIENT,
+            "name": client.client_name,
+            "language": client.language or "en",
         }
 
     raise HTTPException(status_code=401, detail="Invalid credentials")
@@ -200,23 +257,25 @@ def get_current_user_info(current_user = Depends(get_current_user), db: Session 
             "name": current_user.client_name or current_user.username,
             "role": "client",
             "client_id": current_user.client_id,
-            "type": "client"
+            "type": "client",
+            "language": current_user.language or "en",
         }
 
     # === ENGINEER or ADMIN (both are in User table) ===
     if hasattr(current_user, "user_id"):
-        # Determine role based on user_type
-        user_type = getattr(current_user, "user_type", "user").lower()
-        role = "engineer" if user_type == "engineer" else "user"
+        role = role_of(current_user)
 
         permissions = []
-        if role == "user":  # Only regular users/admins have permissions
-            permissions = [
+        if role == SUPERADMIN:
+            permissions = sorted(schemas.VALID_PERMISSIONS)
+        elif role == MEMBER:
+            saved = {
                 p.permission_code
                 for p in db.query(models.UserPermission)
-                .filter(models.UserPermission.user_id == current_user.user_id)
+                .filter(models.UserPermission.user_id == current_user.id)
                 .all()
-            ]
+            }
+            permissions = sorted(saved | MEMBER_DEFAULT_PERMISSIONS)
 
         return {
             "id": current_user.id,
@@ -231,6 +290,9 @@ def get_current_user_info(current_user = Depends(get_current_user), db: Session 
             "retest_rate_per_day": getattr(current_user, "retest_rate_per_day", None),
             "is_active": getattr(current_user, "is_active", True),
             "permissions": permissions,
+            "manager_id": current_user.manager_id,
+            "organization_id": current_user.organization_id,
+            "language": current_user.language or "en",
         }
 
     # Fallback - should not reach here
@@ -238,6 +300,13 @@ def get_current_user_info(current_user = Depends(get_current_user), db: Session 
 # ────────────────────────────────────────────────
 # USERS
 # ────────────────────────────────────────────────
+def validate_member(db: Session, member_id: int):
+    member = db.query(models.User).filter(models.User.id == member_id, models.User.deleted.isnot(True)).first()
+    if member is None or role_of(member) != MEMBER:
+        raise HTTPException(400, "Please choose a valid Tionix member")
+    return member
+
+
 @router.post("/users", response_model=schemas.UserOut, status_code=201)
 def create_user(
     user: schemas.UserCreate,
@@ -252,23 +321,44 @@ def create_user(
     if user.mobile_number and db.query(models.User).filter(models.User.mobile_number == user.mobile_number).first():
         raise HTTPException(400, "Mobile number already exists")
 
+    user_type = user.user_type.value if hasattr(user.user_type, "value") else str(user.user_type)
+    if user_type in ("user",):
+        user_type = MEMBER
+    if user_type == "admin":
+        user_type = SUPERADMIN
+
+    manager_id = None
+    if role_of(_current) == MEMBER:
+        # members can only add engineers, and those engineers work under them
+        if user_type != ENGINEER:
+            raise HTTPException(403, "Members can only add engineers")
+        manager_id = _current.id
+    elif user_type == ENGINEER and user.manager_id:
+        validate_member(db, user.manager_id)
+        manager_id = user.manager_id
+
     new_user = models.User(
         name=user.name,
         user_id=user.user_id,
         password=pwd_context.hash(user.password),
         email=user.email,
         mobile_number=user.mobile_number,
-        user_type=user.user_type,
+        user_type=user_type,
         ft_test_rate_per_day=user.ft_test_rate_per_day or 0,
         retest_rate_per_day=user.retest_rate_per_day or 0,
         is_active=user.is_active,
+        manager_id=manager_id,
+        organization_id=None if user_type == SUPERADMIN else access.default_organization_id(db),
+        status=access.ACTIVE,
+        country=user.country,
+        city=user.city,
     )
     db.add(new_user)
     db.commit()
     db.refresh(new_user)
 
-    for perm_code in user.permissions or []:
-        db.add(models.UserPermission(user_id=new_user.user_id, permission_code=perm_code))
+    for perm_code in (user.permissions or []) if user_type == MEMBER else []:
+        db.add(models.UserPermission(user_id=new_user.id, permission_code=perm_code))
 
     db.commit()
     db.refresh(new_user)
@@ -279,9 +369,11 @@ def create_user(
 @router.get("/users", response_model=List[schemas.UserOut])
 def get_users(
     db: Session = Depends(get_db),
-    _current: models.User = Depends(get_current_user)
+    current_user = Depends(get_current_user)
 ):
-    return db.query(models.User).filter(models.User.deleted == False).all()
+    return access.users_query(db, current_user).filter(
+        (models.User.status.is_(None)) | (models.User.status == access.ACTIVE)
+    ).all()
 
 
 @router.put("/users/{user_id}", response_model=schemas.UserOut)
@@ -291,7 +383,7 @@ def update_user(
     db: Session = Depends(get_db),
     _current: models.User = Depends(require_permission("user_edit"))
 ):
-    db_user = db.query(models.User).filter(
+    db_user = access.users_query(db, _current).filter(
         models.User.id == user_id,
         models.User.deleted == False
     ).first()
@@ -300,13 +392,27 @@ def update_user(
 
     check_user_id_username_conflict(db, user.user_id, exclude_user_id=user_id)
 
-    for field, value in user.model_dump(exclude_unset=True).items():
+    changes = user.model_dump(exclude_unset=True)
+    if role_of(_current) == MEMBER:
+        # members edit their own engineers' details, but cannot change roles,
+        # move engineers to another member, or give themselves permissions
+        if db_user.id == _current.id or role_of(db_user) != ENGINEER:
+            raise HTTPException(403, "Members can only edit their own engineers")
+        for locked in ("user_type", "manager_id", "permissions"):
+            changes.pop(locked, None)
+    if changes.get("manager_id"):
+        validate_member(db, changes["manager_id"])
+    if "user_type" in changes and changes["user_type"] is not None:
+        ut = changes["user_type"].value if hasattr(changes["user_type"], "value") else str(changes["user_type"])
+        changes["user_type"] = {"user": MEMBER, "admin": SUPERADMIN}.get(ut, ut)
+
+    for field, value in changes.items():
         if field == "permissions":
             db.query(models.UserPermission).filter(
-                models.UserPermission.user_id == db_user.user_id
+                models.UserPermission.user_id == db_user.id
             ).delete()
             for perm in value or []:
-                db.add(models.UserPermission(user_id=db_user.user_id, permission_code=perm))
+                db.add(models.UserPermission(user_id=db_user.id, permission_code=perm))
         else:
             setattr(db_user, field, value)
 
@@ -324,8 +430,8 @@ def soft_delete_user(
     db: Session = Depends(get_db),
     _current: models.User = Depends(require_permission("user_delete"))
 ):
-    user = db.query(models.User).filter(models.User.id == user_id).first()
-    if not user:
+    user = access.users_query(db, _current).filter(models.User.id == user_id).first()
+    if not user or (role_of(_current) == MEMBER and (user.id == _current.id or role_of(user) != ENGINEER)):
         raise HTTPException(404, "User not found")
     user.deleted = True
     db.commit()
@@ -356,7 +462,8 @@ def create_client(
         pincode=client.pincode,
         city=client.city,
         state=client.state,
-        country=client.country
+        country=client.country,
+        created_by=getattr(_current, "id", None),
     )
     db.add(new_client)
     db.flush()  # get client_id
@@ -383,10 +490,11 @@ def create_client(
 @router.get("/clients", response_model=List[schemas.ClientOut])
 def get_clients(
     db: Session = Depends(get_db),
-    _current: models.User = Depends(get_current_user)
+    current_user = Depends(get_current_user)
 ):
-    return db.query(models.Client).filter(models.Client.deleted == False)\
-           .order_by(models.Client.client_id.desc()).all()
+    return access.clients_query(db, current_user).filter(
+        (models.Client.status.is_(None)) | (models.Client.status == access.ACTIVE)
+    ).order_by(models.Client.client_id.desc()).all()
 
 
 @router.put("/clients/{client_id}", response_model=schemas.ClientOut)
@@ -396,7 +504,7 @@ def update_client(
     db: Session = Depends(get_db),
     _current: models.User = Depends(require_permission("client_edit"))
 ):
-    db_client = db.query(models.Client).filter(
+    db_client = access.clients_query(db, _current).filter(
         models.Client.client_id == client_id,
         models.Client.deleted == False
     ).first()
@@ -426,7 +534,7 @@ def soft_delete_client(
     db: Session = Depends(get_db),
     _current: models.User = Depends(require_permission("client_delete"))
 ):
-    client = db.query(models.Client).filter(models.Client.client_id == client_id).first()
+    client = access.clients_query(db, _current).filter(models.Client.client_id == client_id).first()
     if not client:
         raise HTTPException(404, "Client not found")
     client.deleted = True
@@ -822,7 +930,13 @@ async def assign_task(
         subtasks_list = json.loads(subtasks) if subtasks else []
 
         # Validate Engineer
-        engineer = db.query(models.User).filter(
+        project_row = access.projects_query(db, current_user).filter(
+            models.Project.project_id == project_id
+        ).first()
+        if not project_row:
+            raise HTTPException(status_code=404, detail="Project not found")
+
+        engineer = access.users_query(db, current_user).filter(
             models.User.id == engineer_id,
             models.User.user_type == "engineer",
             models.User.is_active == True
@@ -830,6 +944,11 @@ async def assign_task(
 
         if not engineer:
             raise HTTPException(status_code=400, detail="Invalid or inactive engineer")
+
+        if role_of(current_user) == SUPERADMIN:
+            member_id = project_row.member_id or engineer.manager_id
+        else:
+            member_id = current_user.id
 
         # Check if already assigned
         existing = db.query(models.TaskAssignment).filter(
@@ -864,7 +983,9 @@ async def assign_task(
             return_mobile=return_mobile,
             return_email=return_email,
             additional_notes=additional_notes,
-            additional_attachments=",".join(saved_filenames) if saved_filenames else None
+            additional_attachments=",".join(saved_filenames) if saved_filenames else None,
+            member_id=member_id,
+            stage="collection",
         )
 
         db.add(assignment)
@@ -888,6 +1009,7 @@ async def assign_task(
 
         return {
             "id": assignment.id,
+            "stage": assignment.stage,
             "project_id": assignment.project_id,
             "engineer_id": assignment.engineer_id,
             "engineer_name": assignment.engineer_name,
@@ -906,6 +1028,9 @@ async def assign_task(
 
     except json.JSONDecodeError:
         raise HTTPException(status_code=400, detail="Invalid subtasks format")
+    except HTTPException:
+        db.rollback()
+        raise
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=str(e))
@@ -961,6 +1086,7 @@ def check_project_assigned(
     current_user = Depends(get_current_user)
 ):
     project_id = project_id.strip()                 # ← Add this line
+    access.require_role(current_user, SUPERADMIN, MEMBER)
 
     existing_assignment = db.query(models.TaskAssignment).filter(
         models.TaskAssignment.project_id == project_id
@@ -1140,7 +1266,7 @@ def get_project(
 ):
     project_id = project_id.strip()
 
-    project = db.query(models.Project).filter(
+    project = access.projects_query(db, current_user).filter(
         models.Project.project_id == project_id
     ).first()
 
@@ -1189,11 +1315,12 @@ def get_projects(
             models.Project.client_id == current_user.client_id
         ).all()
 
-    projects = db.query(models.Project).all()
+    projects = access.projects_query(db, current_user).all()
 
     result = []
     for p in projects:
         result.append({
+        "member_id": p.member_id,
         "id": p.id,
         "project_id": p.project_id,
         "project_type": p.project_type,
@@ -1553,7 +1680,7 @@ def get_task_subtasks(
     if hasattr(current_user, "client_id"):
         raise HTTPException(status_code=403, detail="Clients cannot view subtasks")
 
-    assignment = db.query(models.TaskAssignment).filter(
+    assignment = access.assignments_query(db, current_user).filter(
         models.TaskAssignment.id == task_id
     ).first()
 
@@ -1684,7 +1811,7 @@ def get_assigned_tasks(
             detail="Clients cannot view task assignments"
         )
 
-    assignments = db.query(models.TaskAssignment).all()
+    assignments = access.assignments_query(db, current_user).all()
 
     result = []
 
@@ -1719,6 +1846,7 @@ def get_assigned_tasks(
         result.append({
             "id": a.id,
             "project_id": a.project_id,
+            "stage": access.stage_of(a),
             "engineer_id": a.engineer_id,
             "engineer_name": a.engineer_name,
             "test_rate": a.test_rate,
@@ -1747,7 +1875,7 @@ def get_assigned_task(
     if hasattr(current_user, "client_id"):
         raise HTTPException(status_code=403, detail="Clients cannot view task details")
 
-    task = db.query(models.TaskAssignment).filter(
+    task = access.assignments_query(db, current_user).filter(
         models.TaskAssignment.id == task_id
     ).first()
 
@@ -1772,6 +1900,7 @@ def get_assigned_task(
     return {
         "id": task.id,
         "project_id": task.project_id,
+        "stage": access.stage_of(task),
         "engineer_id": task.engineer_id,
         "engineer_name": task.engineer_name,
         "test_rate": task.test_rate,
@@ -1863,6 +1992,9 @@ def get_my_tasks(db: Session = Depends(get_db), current_user = Depends(get_curre
             "test_rate": task.test_rate,
             "return_mode": task.return_mode,
             "deadline": getattr(task, "deadline", None),
+            "stage": access.stage_of(task),
+            "timeline_start": task.timeline_start,
+            "timeline_end": task.timeline_end,
             "end_time": None,  # not meaningful at task level
             "is_completed": is_fully_completed,
             "is_in_progress": latest is not None and latest.end_time is None
@@ -1899,9 +2031,7 @@ def get_task_for_perform(
     db: Session = Depends(get_db),
     current_user = Depends(get_current_user)
 ):
-    task = db.query(models.TaskAssignment).filter(
-        models.TaskAssignment.id == task_id
-    ).first()
+    task = access.get_assignment(db, current_user, task_id)
 
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
@@ -1931,6 +2061,7 @@ def get_task_for_perform(
     return {
         "id": task.id,
         "project_id": task.project_id,
+        "stage": access.stage_of(task),
         "engineer_name": task.engineer_name,
         "is_started": is_started,
         "is_completed": is_completed,
@@ -2326,11 +2457,13 @@ def get_task_for_perform(
 
 # ====================== START PROJECT (Manager - Multiple Starts Allowed) ======================
 @router.post("/tasks/{task_id}/start")
-def start_project(task_id: int, db: Session = Depends(get_db)):
+def start_project(task_id: int, db: Session = Depends(get_db), current_user = Depends(get_current_user)):
 
-    task = db.query(models.TaskAssignment).filter_by(id=task_id).first()
-    if not task:
-        raise HTTPException(404, "Task not found")
+    task = access.get_assignment(db, current_user, task_id, roles=(SUPERADMIN, MEMBER))
+
+    # The member must check the device-collection proof before work can start
+    if access.stage_of(task) != "approved":
+        raise HTTPException(400, "Device collection proof must be approved before the task can start.")
 
     # 🔥 CHECK IF PROJECT ALREADY COMPLETED
     total = db.query(models.task_assignment_subtasks).filter_by(
@@ -2375,7 +2508,8 @@ def start_project(task_id: int, db: Session = Depends(get_db)):
     }
 
 @router.post("/tasks/{task_id}/accept")
-def accept_task(task_id: int, db: Session = Depends(get_db)):
+def accept_task(task_id: int, db: Session = Depends(get_db), current_user = Depends(get_current_user)):
+    access.get_assignment(db, current_user, task_id, roles=(ENGINEER,))
 
     execution = db.query(models.ProjectExecution).filter(
         models.ProjectExecution.task_assignment_id == task_id,
@@ -2404,6 +2538,7 @@ def start_subtask(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user)
 ):
+    access.get_assignment(db, current_user, task_id, roles=(ENGINEER,))
     # 🔹 Get active execution
     execution = db.query(models.ProjectExecution).filter(
         models.ProjectExecution.task_assignment_id == task_id,
@@ -2487,6 +2622,7 @@ def end_subtask(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user)
 ):
+    access.get_assignment(db, current_user, task_id, roles=(ENGINEER,))
 
     # 🔥 1. CHECK ACTIVE EXECUTION (MANDATORY)
     execution = db.query(models.ProjectExecution).filter(
@@ -2544,7 +2680,8 @@ def end_subtask(
         "is_project_completed": total > 0 and completed >= total
     }
 @router.post("/tasks/{task_id}/end")
-def end_project(task_id: int, db: Session = Depends(get_db)):
+def end_project(task_id: int, db: Session = Depends(get_db), current_user = Depends(get_current_user)):
+    access.get_assignment(db, current_user, task_id)
 
     execution = db.query(models.ProjectExecution).filter(
         models.ProjectExecution.task_assignment_id == task_id,
@@ -2612,7 +2749,8 @@ def end_project(task_id: int, db: Session = Depends(get_db)):
 #         for log, name in logs
 #     ]10
 @router.get("/tasks/{task_id}/subtask-logs")
-def get_logs(task_id: int, db: Session = Depends(get_db)):
+def get_logs(task_id: int, db: Session = Depends(get_db), current_user = Depends(get_current_user)):
+    access.get_assignment(db, current_user, task_id)
     try:
         logs = db.query(
             models.ProjectSubtaskExecution,
@@ -2654,7 +2792,8 @@ def get_logs(task_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/tasks/{task_id}/status")
-def get_status(task_id: int, db: Session = Depends(get_db)):
+def get_status(task_id: int, db: Session = Depends(get_db), current_user = Depends(get_current_user)):
+    access.get_assignment(db, current_user, task_id)
 
     execution = db.query(models.ProjectExecution).filter(
         models.ProjectExecution.task_assignment_id == task_id
@@ -2677,13 +2816,13 @@ def get_status(task_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/projects/check/{project_id:path}")
-def check_project_exists(project_id: str, db: Session = Depends(get_db)):
+def check_project_exists(project_id: str, db: Session = Depends(get_db), current_user = Depends(get_current_user)):
     project_id = project_id.strip()
     
     if not project_id:
         return {"exists": False}
 
-    projects = db.query(models.Project).filter(
+    projects = access.projects_query(db, current_user).filter(
         models.Project.project_id == project_id
     ).all()
 
@@ -2721,8 +2860,9 @@ def get_unassigned_projects(
     db: Session = Depends(get_db),
     current_user = Depends(get_current_user)
 ):
-    """Returns ALL unassigned projects with FULL details from projects table"""
-    all_projects = db.query(models.Project).all()
+    """Returns unassigned projects this person may see"""
+    access.require_role(current_user, SUPERADMIN, MEMBER)
+    all_projects = access.projects_query(db, current_user).all()
 
     unassigned = []
     for p in all_projects:
@@ -2767,13 +2907,14 @@ def get_assigned_tasks(
     if hasattr(current_user, "client_id"):
         raise HTTPException(status_code=403, detail="Clients cannot view assigned tasks")
 
-    assignments = db.query(models.TaskAssignment).all()
+    assignments = access.assignments_query(db, current_user).all()
 
     result = []
     for a in assignments:
         result.append({
             "id": a.id,
             "project_id": a.project_id,
+            "stage": access.stage_of(a),
             "engineer_id": a.engineer_id,
             "engineer_name": a.engineer_name,
             "test_rate": a.test_rate,
@@ -2801,7 +2942,7 @@ def get_task_manage_list(
     if hasattr(current_user, "client_id"):
         raise HTTPException(status_code=403, detail="Clients cannot view task management")
 
-    assignments = db.query(models.TaskAssignment).all()
+    assignments = access.assignments_query(db, current_user).all()
 
     not_started = []
     in_progress = []
@@ -2819,6 +2960,7 @@ def get_task_manage_list(
             not_started.append({
                 "id": task.id,
                 "project_id": task.project_id,
+                "stage": access.stage_of(task),
                 "engineer_name": task.engineer_name,
                 "test_rate": task.test_rate,
                 "return_mode": task.return_mode,
@@ -2842,6 +2984,7 @@ def get_task_manage_list(
         task_data = {
             "id": task.id,
             "project_id": task.project_id,
+            "stage": access.stage_of(task),
             "engineer_name": task.engineer_name,
             "test_rate": task.test_rate,
             "return_mode": task.return_mode,
@@ -2981,7 +3124,7 @@ def get_task_report(
         if hasattr(current_user, "client_id"):
             raise HTTPException(status_code=403, detail="Clients cannot view reports")
 
-        task = db.query(models.TaskAssignment).filter(
+        task = access.assignments_query(db, current_user).filter(
             models.TaskAssignment.id == task_id
         ).first()
         if not task:
@@ -3162,11 +3305,7 @@ def get_client_project_report(
             "client_name": getattr(project, "client_name", None),
             
             "is_assigned": is_assigned,
-            "assigned_to_engineer": (
-                tasks[0].engineer.name 
-                if is_assigned and tasks and hasattr(tasks[0], 'engineer') and hasattr(tasks[0].engineer, 'name') 
-                else None
-            ),
+            "assigned_to_engineer": "Tionix team" if is_assigned else None,
             
             "total_working_hours": total_working_hours,
             "total_billed_days": total_billed_days,

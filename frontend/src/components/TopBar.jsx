@@ -158,8 +158,10 @@ import { useEffect, useState, useRef } from "react";
 import axios from "axios";
 import { Bell, Search } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { useT, LanguageSwitcher, ROLE_LABELS } from "../i18n";
 
 function TopBar() {
+  const t = useT();
   const [user, setUser] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [showDropdown, setShowDropdown] = useState(false);
@@ -191,10 +193,19 @@ const clientPages = [
   { label: "Project List", route: "/project-list" },
 ];
 
+const superOnly = ["/add-user", "/add-client", "/client-list"];
+const staffPages = [
+  ...adminPages,
+  { label: "Device proof check", route: "/proof-review" },
+];
 const pages =
   role === "client"
     ? clientPages
-    : [...adminPages, ...clientPages];
+    : role === "superadmin"
+    ? [...staffPages, { label: "Sign-up approvals", route: "/signups" }, { label: "Project inbox", route: "/project-inbox" }]
+    : role === "member"
+    ? staffPages.filter((p) => !superOnly.includes(p.route))
+    : [];
 
   useEffect(() => {
     const token = localStorage.getItem("token");
@@ -217,7 +228,7 @@ const pages =
     const query = searchQuery.toLowerCase().trim();
 
     const matches = pages.filter((page) =>
-      page.label.toLowerCase().includes(query)
+      page.label.toLowerCase().includes(query) || t(page.label).toLowerCase().includes(query)
     );
 
     setFilteredSuggestions(matches);
@@ -251,20 +262,14 @@ const pages =
   }, []);
 
   const displayName = user?.client_name || user?.name || "User";
-  const displayRole = user?.client_id
-    ? "Client"
-    : user?.user_type === "engineer"
-    ? "Engineer"
-    : user?.user_type === "admin"
-    ? "Admin"
-    : "User";
+  const displayRole = t(ROLE_LABELS[role] || "User");
 
   return (
     <div className="bg-gradient-to-r from-blue-600 to-blue-400 text-white rounded-2xl p-6 shadow flex items-center justify-between relative z-10">
       {/* LEFT SECTION */}
       <div>
-        <h1 className="text-xl font-semibold">Dashboard</h1>
-        <p className="text-sm text-blue-100">Mobile Testing Management</p>
+        <h1 className="text-xl font-semibold">{t("Dashboard")}</h1>
+        <p className="text-sm text-blue-100">{t("Mobile Testing Management")}</p>
       </div>
 
       {/* RIGHT SECTION */}
@@ -275,7 +280,7 @@ const pages =
             <Search size={16} className="text-blue-100" />
             <input
               type="text"
-              placeholder="Search pages... (try 'list' or 'add')"
+              placeholder={t("Search pages... (try 'list' or 'add')")}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="bg-transparent outline-none ml-2 text-sm text-white placeholder-blue-100 w-full"
@@ -292,14 +297,14 @@ const pages =
                   className="px-4 py-3 hover:bg-blue-50 cursor-pointer flex items-center gap-3 text-gray-700 hover:text-blue-600 transition"
                 >
                   <Search size={16} className="text-gray-400" />
-                  <span className="font-medium">{item.label}</span>
+                  <span className="font-medium">{t(item.label)}</span>
                 </div>
               ))}
             </div>
           )}
         </div>
 
-        {/* NOTIFICATION */}
+        <LanguageSwitcher dark />
       
 
         {/* USER CARD */}
