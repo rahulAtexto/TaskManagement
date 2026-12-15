@@ -30,7 +30,7 @@ export default function Signup({ kind }) {
     company_name: "", contact_name: "", name: "", email: "", mobile: "",
     country: "", city: "", address: "", skills: "", login: "", password: "", confirm: "",
   });
-  const [files, setFiles] = useState({ id_proof: null, photo: null });
+  const [files, setFiles] = useState({ resume: null });
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -43,7 +43,8 @@ export default function Signup({ kind }) {
     if (f.password !== f.confirm) return setError(t("Passwords do not match"));
     if (!/^(?=.*[A-Z])(?=.*\d).{8,}$/.test(f.password))
       return setError(t("Password needs at least 8 characters, one capital letter and one number"));
-    if (isEngineer && (!files.id_proof || !files.photo)) return setError(t("Please add your ID proof and photo"));
+    if (isEngineer && !files.resume) return setError(t("Please add your resume"));
+    if (isEngineer && files.resume.size > 8 * 1024 * 1024) return setError(t("Resume: file is larger than 8 MB"));
 
     const fd = new FormData();
     fd.append("email", f.email.trim());
@@ -56,8 +57,7 @@ export default function Signup({ kind }) {
       fd.append("name", f.name.trim());
       fd.append("skills", f.skills.trim());
       fd.append("user_id", f.login.trim());
-      fd.append("id_proof", files.id_proof);
-      fd.append("photo", files.photo);
+      fd.append("resume", files.resume);
     } else {
       fd.append("company_name", f.company_name.trim());
       fd.append("contact_name", f.contact_name.trim());
@@ -142,16 +142,11 @@ export default function Signup({ kind }) {
                 <Field label={t("Skills")} hint={t("For example: Android testing, field testing")}>
                   <input className={input} value={f.skills} onChange={set("skills")} />
                 </Field>
-                <div className="grid sm:grid-cols-2 gap-3">
-                  <Field label={t("ID proof")} hint={t("Photo or PDF, up to 8 MB")}>
-                    <input type="file" accept="image/*,application/pdf" className="text-xs"
-                      onChange={(e) => setFiles((p) => ({ ...p, id_proof: e.target.files[0] || null }))} />
-                  </Field>
-                  <Field label={t("Your photo")}>
-                    <input type="file" accept="image/*" className="text-xs"
-                      onChange={(e) => setFiles((p) => ({ ...p, photo: e.target.files[0] || null }))} />
-                  </Field>
-                </div>
+                <Field label={t("Resume")} hint={t("PDF or Word file, up to 8 MB")}>
+                  <input type="file" className="text-xs"
+                    accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    onChange={(e) => setFiles((p) => ({ ...p, resume: e.target.files[0] || null }))} />
+                </Field>
               </>
             ) : (
               <Field label={t("Address")}>

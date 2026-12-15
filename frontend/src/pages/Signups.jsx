@@ -14,6 +14,27 @@ export default function Signups() {
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
 
+  // Open the engineer's resume (the file needs the login, so fetch it first)
+  const openResume = async (e) => {
+    try {
+      const res = await axios.get(`/api/signups/engineer/${e.id}/file/resume`, { ...authHeaders(), responseType: "blob" });
+      const url = URL.createObjectURL(res.data);
+      const type = res.data.type || "";
+      if (type.includes("pdf")) {
+        window.open(url, "_blank", "noopener");
+      } else {
+        const a = document.createElement("a");
+        const cd = res.headers["content-disposition"] || "";
+        a.href = url;
+        a.download = (cd.match(/filename="?([^";]+)"?/) || [])[1] || `resume-${e.user_id}`;
+        a.click();
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (err) {
+      alert(t("Could not open the resume"));
+    }
+  };
+
   const load = async () => {
     setError("");
     try {
@@ -112,9 +133,22 @@ export default function Signups() {
           <div className="space-y-4">
             {data.engineers.map((e) => (
               <div key={e.id} className="border border-gray-200 rounded-xl p-4 grid md:grid-cols-[auto_1fr_1fr] gap-4">
-                <div className="flex gap-2">
-                  <AuthImage src={`/api/signups/engineer/${e.id}/file/photo`} alt={t("Your photo")} className="w-20 h-20 rounded-lg" />
-                  <AuthImage src={`/api/signups/engineer/${e.id}/file/id_proof`} alt={t("ID proof")} className="w-20 h-20 rounded-lg" />
+                <div className="flex flex-col gap-2">
+                  {e.has_resume ? (
+                    <button type="button" onClick={() => openResume(e)}
+                      className="px-3 py-2 rounded-lg border border-blue-300 text-blue-700 text-sm font-semibold hover:bg-blue-50">
+                      📄 {t("View resume")}
+                    </button>
+                  ) : (
+                    <span className="text-xs text-gray-400">{t("No resume")}</span>
+                  )}
+                  {/* Older sign-ups sent an ID proof and photo instead */}
+                  {(e.has_photo || e.has_id_proof) && (
+                    <div className="flex gap-2">
+                      {e.has_photo && <AuthImage src={`/api/signups/engineer/${e.id}/file/photo`} alt={t("Your photo")} className="w-20 h-20 rounded-lg" />}
+                      {e.has_id_proof && <AuthImage src={`/api/signups/engineer/${e.id}/file/id_proof`} alt={t("ID proof")} className="w-20 h-20 rounded-lg" />}
+                    </div>
+                  )}
                 </div>
                 <div className="text-sm space-y-1">
                   <p className="font-semibold text-gray-900">{e.name} <span className="text-gray-400 font-normal">({e.user_id})</span></p>

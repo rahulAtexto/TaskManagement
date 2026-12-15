@@ -112,6 +112,7 @@ class User(Base):
     skills = Column(String(255), nullable=True)
     id_proof_file = Column(String(255), nullable=True)
     photo_file = Column(String(255), nullable=True)
+    resume_file = Column(String(255), nullable=True)   # engineer sign-up: CV (PDF / Word)
     language = Column(String(10), default="en")
     created_at = Column(DateTime, default=datetime.utcnow)
   

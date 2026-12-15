@@ -19,6 +19,7 @@ NEW_COLUMNS = {
         "skills": "VARCHAR(255)",
         "id_proof_file": "VARCHAR(255)",
         "photo_file": "VARCHAR(255)",
+        "resume_file": "VARCHAR(255)",
         "language": "VARCHAR(10)",
         "created_at": "TIMESTAMP",
     },

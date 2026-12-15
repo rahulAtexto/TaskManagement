@@ -45,16 +45,24 @@ os.makedirs(SIGNUP_DIR, exist_ok=True)
 
 IMAGE_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/heic": ".heic"}
 DOC_TYPES = {**IMAGE_TYPES, "application/pdf": ".pdf"}
+RESUME_TYPES = {
+    "application/pdf": ".pdf",
+    "application/msword": ".doc",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+}
+RESUME_EXTS = {".pdf": "application/pdf", ".doc": "application/msword",
+               ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
 MAX_FILE_BYTES = 8 * 1024 * 1024  # 8 MB
 
 
 # ───────────────────────── helpers ─────────────────────────
-def _save_upload(upload: Optional[UploadFile], folder: str, allowed: dict, label: str, required=True):
+def _save_upload(upload: Optional[UploadFile], folder: str, allowed: dict, label: str, required=True,
+                 content_type: Optional[str] = None):
     if upload is None or not upload.filename:
         if required:
             raise HTTPException(400, f"{label} is required")
         return None
-    ext = allowed.get((upload.content_type or "").lower())
+    ext = allowed.get((content_type or upload.content_type or "").lower())
     if not ext:
         raise HTTPException(400, f"{label}: this file type is not allowed")
     data = upload.file.read(MAX_FILE_BYTES + 1)
@@ -162,8 +170,7 @@ def signup_engineer(
     user_id: str = Form(...),
     password: str = Form(...),
     language: str = Form("en"),
-    id_proof: UploadFile = File(...),
-    photo: UploadFile = File(...),
+    resume: Optional[UploadFile] = File(None),  # CV: PDF or Word (required, checked below)
     db: Session = Depends(get_db),
 ):
     user_id = _check_login_id(user_id)
@@ -180,8 +187,11 @@ def signup_engineer(
     if db.query(models.User).filter(models.User.email == email.strip()).first():
         raise HTTPException(400, "Email already exists")
 
-    id_file = _save_upload(id_proof, SIGNUP_DIR, DOC_TYPES, "ID proof")
-    photo_file = _save_upload(photo, SIGNUP_DIR, IMAGE_TYPES, "Photo")
+    # Some browsers send Word files without a clear type: then go by the file ending
+    resume_type = (resume.content_type or "").lower() if resume else ""
+    if resume and resume.filename and resume_type not in RESUME_TYPES:
+        resume_type = RESUME_EXTS.get(os.path.splitext(resume.filename)[1].lower(), resume_type)
+    resume_file = _save_upload(resume, SIGNUP_DIR, RESUME_TYPES, "Resume", content_type=resume_type)
 
     engineer = models.User(
         name=name.strip(),
@@ -195,8 +205,7 @@ def signup_engineer(
         country=country.strip(),
         city=city.strip() or None,
         skills=skills.strip()[:255] or None,
-        id_proof_file=id_file,
-        photo_file=photo_file,
+        resume_file=resume_file,
         language="zh" if language == "zh" else "en",
         organization_id=access.default_organization_id(db),
         ft_test_rate_per_day=0,
@@ -230,6 +239,7 @@ def list_signups(status: str = "pending", db: Session = Depends(get_db), current
         "engineers": [{
             "id": u.id, "name": u.name, "user_id": u.user_id, "email": u.email,
             "mobile": u.mobile_number, "country": u.country, "city": u.city, "skills": u.skills,
+            "has_resume": bool(u.resume_file),
             "has_id_proof": bool(u.id_proof_file), "has_photo": bool(u.photo_file),
             "created_at": u.created_at,
         } for u in engineers],
@@ -238,19 +248,24 @@ def list_signups(status: str = "pending", db: Session = Depends(get_db), current
 
 @router.get("/signups/engineer/{user_pk}/file/{which}")
 def signup_file(user_pk: int, which: str, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
-    """ID proof / photo of an engineer. Super Admin, or the engineer's own member."""
+    """Resume (or, for older sign-ups, ID proof / photo) of an engineer.
+    Super Admin, or the engineer's own member."""
     role = role_of(current_user)
     eng = db.query(models.User).filter(models.User.id == user_pk).first()
-    if not eng or which not in ("id_proof", "photo"):
+    if not eng or which not in ("resume", "id_proof", "photo"):
         raise HTTPException(404, "Not found")
     allowed = role == SUPERADMIN or (role == MEMBER and eng.manager_id == current_user.id) \
         or (role == ENGINEER and eng.id == current_user.id)
     if not allowed:
         raise HTTPException(404, "Not found")
-    name = eng.id_proof_file if which == "id_proof" else eng.photo_file
+    name = {"resume": eng.resume_file, "id_proof": eng.id_proof_file, "photo": eng.photo_file}[which]
     path = os.path.join(SIGNUP_DIR, os.path.basename(name or ""))
     if not name or not os.path.isfile(path):
         raise HTTPException(404, "Not found")
+    if which == "resume":
+        ext = os.path.splitext(name)[1]
+        return FileResponse(path, filename=f"resume-{eng.user_id}{ext}",
+                            headers={"Cache-Control": "private, no-store"})
     return FileResponse(path)
 
 
