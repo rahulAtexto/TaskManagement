@@ -1043,30 +1043,16 @@ function ProjectAdd() {
       : `${year - 1}-${year.toString().slice(2)}`;
   };
 
+  // Suggested number from the server (it sees every project; a customer only sees their own)
   const generateServiceNumber = async (type) => {
     const fy = getFinancialYear();
     const prefix = type === "test" ? "FT" : type === "retest" ? "RT" : "OT";
-
     try {
-      const token = localStorage.getItem("token");
-      const res = await axios.get(`${API}/projects`, {
-        headers: { Authorization: `Bearer ${token}` }
+      const res = await axios.get(`${API}/service-number/next`, {
+        params: { project_type: type },
+        headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
       });
-
-      const relevant = res.data
-        .map(p => p.service)
-        .filter(s => s && s.includes(`TS/${fy}/${prefix}`));
-
-      if (relevant.length === 0) return `TS/${fy}/${prefix}0001`;
-
-      let maxNum = 0;
-      relevant.forEach(s => {
-        const match = s.match(/(\d{4})$/);
-        if (match) maxNum = Math.max(maxNum, parseInt(match[1]));
-      });
-
-      const nextNum = (maxNum + 1).toString().padStart(4, '0');
-      return `TS/${fy}/${prefix}${nextNum}`;
+      return res.data.service;
     } catch (err) {
       console.error(err);
       return `TS/${fy}/${prefix}0001`;
@@ -1075,6 +1061,8 @@ function ProjectAdd() {
 
   const validateForm = () => {
     const errors = {};
+    if (!form.service?.trim()) errors.service = "Service number is required";
+    else if (form.service.trim().length > 100) errors.service = "Service number is too long (max 100 characters)";
     if (!form.project_id?.trim()) errors.project_id = "Project Title is required";
     if (!form.project_type) errors.project_type = "Project type is required";
     if (!form.country) errors.country = "Country is required";
@@ -1133,11 +1121,13 @@ function ProjectAdd() {
     return () => clearTimeout(debounceTimerRef.current);
   }, [form.project_id, checkExistingProject]);
 
-  // Auto-generate service number
+  // Auto-fill the service number; once the user types their own, keep it
+  const serviceEdited = useRef(false);
   useEffect(() => {
+    if (serviceEdited.current) return;
     const generate = async () => {
       const newService = await generateServiceNumber(form.project_type);
-      setForm(prev => ({ ...prev, service: newService }));
+      if (!serviceEdited.current) setForm(prev => ({ ...prev, service: newService }));
     };
     generate();
   }, [form.project_type]);
@@ -1183,7 +1173,7 @@ function ProjectAdd() {
 
   // Fields that must be filled in (they get a red * and an error right under them)
   const REQUIRED = new Set([
-    "project_id", "project_type", "other_description", "project_date", "start_date",
+    "service", "project_id", "project_type", "other_description", "project_date", "start_date",
     "deadline", "country", "contact_person", "phone", "address",
   ]);
   const Star = () => <span className="text-red-500">*</span>;
@@ -1246,7 +1236,7 @@ function ProjectAdd() {
       payload.append("state", form.state?.name || "");
       payload.append("city", form.city?.name || "");
       payload.append("description", form.description || "");
-      payload.append("service", form.service);
+      payload.append("service", form.service.trim());
       payload.append("other_description", form.other_description || "");
 
       form.attachments.forEach(file => payload.append("attachments", file));
@@ -1286,6 +1276,7 @@ navigate("/project-list");   // or wherever you want
             if (disabled) return;
             let val = e.target.value;
             if (key === "phone") val = val.replace(/[^+\d]/g, "").slice(0, 15);
+            if (key === "service") serviceEdited.current = true;
             setForm({ ...form, [key]: val });
             touch(key);
           }}
@@ -1315,7 +1306,25 @@ navigate("/project-list");   // or wherever you want
 
         <div className="bg-white rounded-2xl shadow p-6 space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {renderInput("Service Number", "service", "text", true)}
+            <div className="space-y-1">
+              {renderInput("Service Number", "service")}
+              <p className="text-xs text-gray-400">
+                Filled in automatically. You can change it.
+                {serviceEdited.current && (
+                  <button
+                    type="button"
+                    className="ml-2 text-blue-600 hover:underline"
+                    onClick={async () => {
+                      serviceEdited.current = false;
+                      const svc = await generateServiceNumber(form.project_type);
+                      setForm(prev => ({ ...prev, service: svc }));
+                    }}
+                  >
+                    Use automatic number
+                  </button>
+                )}
+              </p>
+            </div>
             {renderInput("Project Title", "project_id")}
 
             <div>

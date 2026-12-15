@@ -203,6 +203,11 @@ const zh = {
   "You don't have permission.": "您没有权限。",
   "You are not allowed to perform this action": "您无权执行此操作",
   "Your session has expired. Please log in again.": "登录已过期，请重新登录。",
+  "Filled in automatically. You can change it.": "已自动填写，您可以修改。",
+  "Use automatic number": "使用自动编号",
+  "Service number is required": "请填写服务编号",
+  "Service number is too long (max 100 characters)": "服务编号太长（最多 100 个字符）",
+  "This service number is already used. Please choose another.": "此服务编号已被使用，请换一个。",
   // ---- deadlines, timer and completion ----
   "{d}d {h}h {m}m": "{d}天 {h}小时 {m}分",
   "{h}h {m}m": "{h}小时 {m}分",

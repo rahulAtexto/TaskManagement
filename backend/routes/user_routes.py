@@ -659,7 +659,7 @@ from sqlalchemy.orm import Session
 async def create_project(
     project_id: str = Form(...),
     project_type: str = Form(...),
-    service: str = Form(...),
+    service: Optional[str] = Form(None),        # typed by the user; empty = automatic
     other_description: Optional[str] = Form(None),
 
     project_date: Optional[date] = Form(None),
@@ -681,6 +681,13 @@ async def create_project(
     db: Session = Depends(get_db),
     current_user = Depends(get_current_user)
 ):
+    service = (service or "").strip()
+    if len(service) > 100:
+        raise HTTPException(status_code=400, detail="Service number is too long (max 100 characters)")
+    if not service:
+        service = next_service_number(db, project_type)
+    elif db.query(models.Project).filter(models.Project.service == service).first():
+        raise HTTPException(status_code=400, detail="This service number is already used. Please choose another.")
     try:
         project_dict = {
             "project_id": project_id.strip(),
@@ -1161,126 +1168,27 @@ def get_financial_year():
     else:
         return f"{year-1}-{year % 100:02d}"
     
-@router.post("/projects", status_code=201)
-async def create_project(
-    project_id: str = Form(...),
-    project_type: str = Form(...),
-    other_description: Optional[str] = Form(None),
+def next_service_number(db, project_type):
+    """Next free automatic service number, e.g. TS/2026-27/FT0003 (counts every project)."""
+    fy = get_financial_year()
+    prefix = "FT" if project_type == "test" else "RT" if project_type == "retest" else "OT"
+    existing = db.query(models.Project.service)\
+        .filter(models.Project.service.like(f"TS/{fy}/{prefix}%"))\
+        .all()
+    max_num = 0
+    for row in existing:
+        match = re.search(r'(\d{4})$', row[0] or "")
+        if match:
+            max_num = max(max_num, int(match.group(1)))
+    return f"TS/{fy}/{prefix}{max_num + 1:04d}"
 
-    project_date: Optional[date] = Form(None),
-    start_date: Optional[date] = Form(None),
-    deadline: Optional[date] = Form(None),
 
-    pickup_type: str = Form(...),
-    contact_person: str = Form(...),
-    phone: str = Form(...),
-    address: Optional[str] = Form(None),
+@router.get("/service-number/next")
+def get_next_service_number(project_type: str = "test", db: Session = Depends(get_db),
+                            current_user=Depends(get_current_user)):
+    """Suggested service number for the project form (the user can change it)."""
+    return {"service": next_service_number(db, project_type)}
 
-    country: Optional[str] = Form(None),
-    state: Optional[str] = Form(None),
-    city: Optional[str] = Form(None),
-
-    description: Optional[str] = Form(None),
-    attachments: List[UploadFile] = File([]),
-
-    db: Session = Depends(get_db),
-    current_user = Depends(get_current_user)
-):
-    try:
-        # ====================== GENERATE GLOBAL UNIQUE SERVICE NUMBER ======================
-        fy = get_financial_year()   # You need to add this helper function
-        prefix = "FT" if project_type == "test" else "RT" if project_type == "retest" else "OT"
-
-        # Find the highest existing number for this FY + prefix
-        existing = db.query(models.Project.service)\
-            .filter(models.Project.service.like(f"TS/{fy}/{prefix}%"))\
-            .all()
-
-        max_num = 0
-        for s in existing:
-            match = re.search(r'(\d{4})$', s[0])
-            if match:
-                num = int(match.group(1))
-                if num > max_num:
-                    max_num = num
-
-        next_num = (max_num + 1)
-        service = f"TS/{fy}/{prefix}{next_num:04d}"
-
-        # ====================== PREPARE PROJECT DATA ======================
-        project_dict = {
-            "project_id": project_id.strip(),
-            "project_type": project_type,
-            "service": service,                    # ← Generated server-side
-            "other_description": other_description,
-            "project_date": project_date,
-            "start_date": start_date,
-            "deadline": deadline,
-            "pickup_type": pickup_type,
-            "contact_person": contact_person,
-            "phone": phone,
-            "address": address,
-            "country": country,
-            "state": state,
-            "city": city,
-            "description": description,
-        }
-
-        if hasattr(current_user, "client_id") and current_user.client_id:
-            project_dict["client_id"] = current_user.client_id
-        else:
-            raise HTTPException(status_code=403, detail="Client login required")
-
-        if start_date and deadline:
-            delta = deadline - start_date
-            project_dict["no_of_days"] = max(delta.days + 1, 1)
-        else:
-            project_dict["no_of_days"] = 1
-
-        # Handle file uploads
-        saved_paths = []
-        if attachments:
-            os.makedirs(UPLOAD_DIR, exist_ok=True)
-            for file in attachments:
-                if file.filename:
-                    filename = f"{uuid.uuid4()}_{file.filename}"
-                    file_path = os.path.join(UPLOAD_DIR, filename)
-                    contents = await file.read()
-                    with open(file_path, "wb") as f:
-                        f.write(contents)
-                    saved_paths.append(file_path)
-
-        if saved_paths:
-            project_dict["attachments"] = ",".join(saved_paths)
-
-        # Create project
-        project = models.Project(**project_dict)
-        db.add(project)
-        db.commit()
-        db.refresh(project)
-
-        return {
-            "message": "Project created successfully",
-            "data": {
-                "id": project.id,
-                "service": project.service,
-                "project_id": project.project_id,
-                "project_type": project.project_type
-            }
-        }
-
-    except IntegrityError as e:
-        db.rollback()
-        if "unique" in str(e).lower() and "service" in str(e).lower():
-            raise HTTPException(status_code=400, detail="Service number already exists. Please try again.")
-        raise HTTPException(status_code=400, detail="Project ID or Service number already exists.")
-    
-    except Exception as e:
-        db.rollback()
-        print("ERROR:", str(e))
-        traceback.print_exc()
-        raise HTTPException(status_code=400, detail=f"Project creation failed: {str(e)}")
-# ====================== SINGLE PROJECT DETAILS ======================
 
 @router.get("/projects/{project_id:path}")
 def get_project(
