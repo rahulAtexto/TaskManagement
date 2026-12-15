@@ -22,6 +22,7 @@ import json
 import models
 import schemas
 import access
+import task_logic as tl
 from access import role_of, SUPERADMIN, MEMBER, ENGINEER, CLIENT
 from database import SessionLocal
 import os
@@ -50,7 +51,7 @@ if not SECRET_KEY:
         "SECRET_KEY is not set. Add SECRET_KEY=<any long random text> to backend/.env"
     )
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 30
+ACCESS_TOKEN_EXPIRE_MINUTES = 15   # a login lasts 15 minutes
 
 security = HTTPBearer()
 limiter = Limiter(key_func=get_remote_address)
@@ -658,7 +659,8 @@ from sqlalchemy.orm import Session
 async def create_project(
     project_id: str = Form(...),
     project_type: str = Form(...),
-    service: str = Form(...),
+    service: Optional[str] = Form(None),        # typed by the user; empty = automatic
+    client_id: Optional[int] = Form(None),      # Super Admin only: which customer it is for
     other_description: Optional[str] = Form(None),
 
     project_date: Optional[date] = Form(None),
@@ -680,6 +682,15 @@ async def create_project(
     db: Session = Depends(get_db),
     current_user = Depends(get_current_user)
 ):
+    if len((phone or "").strip()) > 20:
+        raise HTTPException(status_code=400, detail="Phone number is too long (max 20 characters)")
+    service = (service or "").strip()
+    if len(service) > 100:
+        raise HTTPException(status_code=400, detail="Service number is too long (max 100 characters)")
+    if not service:
+        service = next_service_number(db, project_type)
+    elif db.query(models.Project).filter(models.Project.service == service).first():
+        raise HTTPException(status_code=400, detail="This service number is already used. Please choose another.")
     try:
         project_dict = {
             "project_id": project_id.strip(),
@@ -701,8 +712,18 @@ async def create_project(
 
         if hasattr(current_user, "client_id") and current_user.client_id:
             project_dict["client_id"] = current_user.client_id
+        elif role_of(current_user) == SUPERADMIN:
+            # The Super Admin creates it for a customer; it then goes to the Project inbox
+            if not client_id:
+                raise HTTPException(status_code=400, detail="Please choose the customer")
+            customer = db.query(models.Client).filter(models.Client.client_id == client_id).first()
+            if not customer:
+                raise HTTPException(status_code=400, detail="Please choose a valid customer")
+            project_dict["client_id"] = customer.client_id
+            project_dict["created_by_admin"] = True
+            project_dict["created_by_user_id"] = current_user.id
         else:
-            raise HTTPException(status_code=403, detail="Client login required")
+            raise HTTPException(status_code=403, detail="Only customers and the Super Admin can create projects")
 
         # Calculate no_of_days
         if start_date and deadline:
@@ -748,7 +769,11 @@ async def create_project(
         if "unique" in str(e).lower() and "service" in str(e).lower():
             raise HTTPException(status_code=400, detail="Service number already exists. Please try again.")
         raise HTTPException(status_code=400, detail="Project ID or Service number already exists.")
-    
+
+    except HTTPException:
+        db.rollback()
+        raise
+
     except Exception as e:
         db.rollback()
         print("ERROR:", str(e))
@@ -922,6 +947,9 @@ async def assign_task(
     subtasks: str = Form("[]"),                    # JSON string
     additional_notes: Optional[str] = Form(None),  # JSON string from EditorJS
     additional_attachments: List[UploadFile] = File(default=[]),
+    subtask_ids: Optional[str] = Form(None),        # JSON list of subtask ids
+    timer_amount: Optional[float] = Form(None),     # member's time limit, e.g. 8 ...
+    timer_unit: str = Form("hours"),                # ... hours or days
     db: Session = Depends(get_db),
     current_user = Depends(require_permission("task_assign"))
 ):
@@ -987,13 +1015,33 @@ async def assign_task(
             member_id=member_id,
             stage="collection",
         )
+        timer_delta = None
+        if timer_amount:
+            try:
+                timer_delta = tl.duration(timer_amount, timer_unit)
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e))
+            tl.start_timer(assignment, timer_delta)
 
         db.add(assignment)
         db.commit()
         db.refresh(assignment)
+        if timer_delta is not None:
+            tl.log(db, assignment, "timer_start", current_user, tl.describe_delta(timer_delta))
+            db.commit()
 
-        # Link Subtasks
-        if subtasks_list:
+        # Link Subtasks (by id when the page sends ids, so same-named subtasks stay distinct)
+        if subtask_ids:
+            try:
+                id_list = [int(x) for x in json.loads(subtask_ids)]
+            except Exception:
+                raise HTTPException(status_code=400, detail="Invalid subtask list")
+            for sid in dict.fromkeys(id_list):
+                if db.query(models.SubTask).filter(models.SubTask.id == sid).first():
+                    db.execute(models.task_assignment_subtasks.insert().values(
+                        assignment_id=assignment.id, subtask_id=sid))
+            db.commit()
+        elif subtasks_list:
             for sub_name in subtasks_list:
                 subtask = db.query(models.SubTask).filter(
                     models.SubTask.subtask_name == sub_name
@@ -1137,126 +1185,27 @@ def get_financial_year():
     else:
         return f"{year-1}-{year % 100:02d}"
     
-@router.post("/projects", status_code=201)
-async def create_project(
-    project_id: str = Form(...),
-    project_type: str = Form(...),
-    other_description: Optional[str] = Form(None),
+def next_service_number(db, project_type):
+    """Next free automatic service number, e.g. TS/2026-27/FT0003 (counts every project)."""
+    fy = get_financial_year()
+    prefix = "FT" if project_type == "test" else "RT" if project_type == "retest" else "OT"
+    existing = db.query(models.Project.service)\
+        .filter(models.Project.service.like(f"TS/{fy}/{prefix}%"))\
+        .all()
+    max_num = 0
+    for row in existing:
+        match = re.search(r'(\d{4})$', row[0] or "")
+        if match:
+            max_num = max(max_num, int(match.group(1)))
+    return f"TS/{fy}/{prefix}{max_num + 1:04d}"
 
-    project_date: Optional[date] = Form(None),
-    start_date: Optional[date] = Form(None),
-    deadline: Optional[date] = Form(None),
 
-    pickup_type: str = Form(...),
-    contact_person: str = Form(...),
-    phone: str = Form(...),
-    address: Optional[str] = Form(None),
+@router.get("/service-number/next")
+def get_next_service_number(project_type: str = "test", db: Session = Depends(get_db),
+                            current_user=Depends(get_current_user)):
+    """Suggested service number for the project form (the user can change it)."""
+    return {"service": next_service_number(db, project_type)}
 
-    country: Optional[str] = Form(None),
-    state: Optional[str] = Form(None),
-    city: Optional[str] = Form(None),
-
-    description: Optional[str] = Form(None),
-    attachments: List[UploadFile] = File([]),
-
-    db: Session = Depends(get_db),
-    current_user = Depends(get_current_user)
-):
-    try:
-        # ====================== GENERATE GLOBAL UNIQUE SERVICE NUMBER ======================
-        fy = get_financial_year()   # You need to add this helper function
-        prefix = "FT" if project_type == "test" else "RT" if project_type == "retest" else "OT"
-
-        # Find the highest existing number for this FY + prefix
-        existing = db.query(models.Project.service)\
-            .filter(models.Project.service.like(f"TS/{fy}/{prefix}%"))\
-            .all()
-
-        max_num = 0
-        for s in existing:
-            match = re.search(r'(\d{4})$', s[0])
-            if match:
-                num = int(match.group(1))
-                if num > max_num:
-                    max_num = num
-
-        next_num = (max_num + 1)
-        service = f"TS/{fy}/{prefix}{next_num:04d}"
-
-        # ====================== PREPARE PROJECT DATA ======================
-        project_dict = {
-            "project_id": project_id.strip(),
-            "project_type": project_type,
-            "service": service,                    # ← Generated server-side
-            "other_description": other_description,
-            "project_date": project_date,
-            "start_date": start_date,
-            "deadline": deadline,
-            "pickup_type": pickup_type,
-            "contact_person": contact_person,
-            "phone": phone,
-            "address": address,
-            "country": country,
-            "state": state,
-            "city": city,
-            "description": description,
-        }
-
-        if hasattr(current_user, "client_id") and current_user.client_id:
-            project_dict["client_id"] = current_user.client_id
-        else:
-            raise HTTPException(status_code=403, detail="Client login required")
-
-        if start_date and deadline:
-            delta = deadline - start_date
-            project_dict["no_of_days"] = max(delta.days + 1, 1)
-        else:
-            project_dict["no_of_days"] = 1
-
-        # Handle file uploads
-        saved_paths = []
-        if attachments:
-            os.makedirs(UPLOAD_DIR, exist_ok=True)
-            for file in attachments:
-                if file.filename:
-                    filename = f"{uuid.uuid4()}_{file.filename}"
-                    file_path = os.path.join(UPLOAD_DIR, filename)
-                    contents = await file.read()
-                    with open(file_path, "wb") as f:
-                        f.write(contents)
-                    saved_paths.append(file_path)
-
-        if saved_paths:
-            project_dict["attachments"] = ",".join(saved_paths)
-
-        # Create project
-        project = models.Project(**project_dict)
-        db.add(project)
-        db.commit()
-        db.refresh(project)
-
-        return {
-            "message": "Project created successfully",
-            "data": {
-                "id": project.id,
-                "service": project.service,
-                "project_id": project.project_id,
-                "project_type": project.project_type
-            }
-        }
-
-    except IntegrityError as e:
-        db.rollback()
-        if "unique" in str(e).lower() and "service" in str(e).lower():
-            raise HTTPException(status_code=400, detail="Service number already exists. Please try again.")
-        raise HTTPException(status_code=400, detail="Project ID or Service number already exists.")
-    
-    except Exception as e:
-        db.rollback()
-        print("ERROR:", str(e))
-        traceback.print_exc()
-        raise HTTPException(status_code=400, detail=f"Project creation failed: {str(e)}")
-# ====================== SINGLE PROJECT DETAILS ======================
 
 @router.get("/projects/{project_id:path}")
 def get_project(
@@ -1329,6 +1278,7 @@ def get_projects(
         "description": getattr(p, "description", None),
         "other_description": getattr(p, "other_description", None),
         "attachments": getattr(p, "attachments", None),
+        "created_by_admin": bool(getattr(p, "created_by_admin", False)),
         "end_time": None,
         "is_completed": False
     })
@@ -1816,24 +1766,10 @@ def get_assigned_tasks(
     result = []
 
     for a in assignments:
-        # Get all linked subtasks for this assignment
-        subtask_links = db.query(models.task_assignment_subtasks).filter(
-            models.task_assignment_subtasks.c.assignment_id == a.id
-        ).all()
-
-        total_subtasks = len(subtask_links)
-
-        # Get all completed subtask executions (across all shifts)
-        completed_subtasks = db.query(models.ProjectSubtaskExecution).join(
-            models.ProjectExecution,
-            models.ProjectSubtaskExecution.execution_id == models.ProjectExecution.execution_id
-        ).filter(
-            models.ProjectExecution.task_assignment_id == a.id,
-            models.ProjectSubtaskExecution.subtask_end_time.isnot(None)
-        ).count()
-
-        # A task is fully completed only if ALL subtasks are done
-        is_fully_completed = (total_subtasks > 0 and completed_subtasks >= total_subtasks)
+        prog = tl.progress(db, a)
+        total_subtasks = prog["total_subtasks"]
+        completed_subtasks = prog["completed_subtasks"]
+        is_fully_completed = prog["is_completed"]
 
         # Get latest execution (for shift status)
         latest_execution = (
@@ -1862,7 +1798,11 @@ def get_assigned_tasks(
             # Optional: helpful for frontend
             "total_subtasks": total_subtasks,
             "completed_subtasks": completed_subtasks,
-            "has_active_shift": latest_execution is not None and latest_execution.end_time is None
+            "has_active_shift": latest_execution is not None and latest_execution.end_time is None,
+            "work_status": tl.work_status(db, a, prog),
+            "completion_status": a.completion_status,
+            "customer_deadline": tl.customer_deadline(db, a.project_id),
+            "timer": tl.timer_info(a),
         })
 
     return result
@@ -1963,21 +1903,10 @@ def get_my_tasks(db: Session = Depends(get_db), current_user = Depends(get_curre
 
     result = []
     for task in tasks:
-        # Count total subtasks for this task
-        total_subtasks = db.query(models.task_assignment_subtasks).filter(
-            models.task_assignment_subtasks.c.assignment_id == task.id
-        ).count()
-
-        # Count globally completed subtasks (across ALL shifts)
-        completed_subtasks = db.query(models.ProjectSubtaskExecution).join(
-            models.ProjectExecution,
-            models.ProjectSubtaskExecution.execution_id == models.ProjectExecution.execution_id
-        ).filter(
-            models.ProjectExecution.task_assignment_id == task.id,
-            models.ProjectSubtaskExecution.subtask_end_time.isnot(None)
-        ).count()
-
-        is_fully_completed = (total_subtasks > 0 and completed_subtasks >= total_subtasks)
+        prog = tl.progress(db, task)
+        total_subtasks = prog["total_subtasks"]
+        completed_subtasks = prog["completed_subtasks"]
+        is_fully_completed = prog["is_completed"]
 
         # Latest execution for in-progress check
         latest = db.query(models.ProjectExecution)\
@@ -1991,7 +1920,14 @@ def get_my_tasks(db: Session = Depends(get_db), current_user = Depends(get_curre
             "engineer_name": task.engineer_name,
             "test_rate": task.test_rate,
             "return_mode": task.return_mode,
-            "deadline": getattr(task, "deadline", None),
+            "deadline": tl.customer_deadline(db, task.project_id),   # the customer's deadline
+            "customer_deadline": tl.customer_deadline(db, task.project_id),
+            "timer": tl.timer_info(task),
+            "work_status": tl.work_status(db, task, prog),
+            "completion_status": task.completion_status,
+            "review_note": task.review_note,
+            "total_subtasks": total_subtasks,
+            "completed_subtasks": completed_subtasks,
             "stage": access.stage_of(task),
             "timeline_start": task.timeline_start,
             "timeline_end": task.timeline_end,
@@ -2465,23 +2401,16 @@ def start_project(task_id: int, db: Session = Depends(get_db), current_user = De
     if access.stage_of(task) != "approved":
         raise HTTPException(400, "Device collection proof must be approved before the task can start.")
 
-    # 🔥 CHECK IF PROJECT ALREADY COMPLETED
-    total = db.query(models.task_assignment_subtasks).filter_by(
-        assignment_id=task_id
-    ).count()
-
-    completed = db.query(models.ProjectSubtaskExecution).join(
-        models.ProjectExecution,
-        models.ProjectSubtaskExecution.execution_id == models.ProjectExecution.execution_id
-    ).filter(
-        models.ProjectExecution.task_assignment_id == task_id,
-        models.ProjectSubtaskExecution.subtask_end_time.isnot(None)
-    ).count()
-
-    if total > 0 and completed >= total:
+    # 🔥 CHECK IF PROJECT ALREADY COMPLETED (or waiting for the member's review)
+    prog = tl.progress(db, task)
+    if prog["is_completed"]:
         raise HTTPException(400, "❌ Project already completed. Cannot restart.")
+    if task.completion_status == tl.SUBMITTED:
+        raise HTTPException(400, "The engineer has sent this task for review. Accept it or send it back first.")
+    if prog["all_subtasks_done"]:
+        raise HTTPException(400, "All subtasks are done. Waiting for the engineer to press 'I have completed'.")
 
-    # 🔥 PREVENT MULTIPLE ACTIVE EXECUTIONS
+# 🔥 PREVENT MULTIPLE ACTIVE EXECUTIONS
     active = db.query(models.ProjectExecution).filter(
         models.ProjectExecution.task_assignment_id == task_id,
         models.ProjectExecution.end_time.is_(None)
@@ -2551,25 +2480,23 @@ def start_subtask(
     if not execution.accept_time:
         raise HTTPException(400, "Please accept the task first")
 
-    # 🔹 Get subtask
-    subtask = db.query(models.SubTask).filter(
-        models.SubTask.subtask_name == action.subtask_name
-    ).first()
+    # 🔹 Get subtask: only one of THIS task's subtasks (by id, or by name)
+    assigned = tl.assigned_subtask_ids(db, task_id)
+    q = db.query(models.SubTask).filter(models.SubTask.id.in_(assigned or [0]))
+    if action.subtask_id:
+        q = q.filter(models.SubTask.id == action.subtask_id)
+    else:
+        q = q.filter(models.SubTask.subtask_name == action.subtask_name)
+    subtask = q.order_by(models.SubTask.id).first()
 
     if not subtask:
         raise HTTPException(404, "Subtask not found")
 
-    # 🔥 1. CHECK IF ALREADY COMPLETED (GLOBAL)
-    completed = db.query(models.ProjectSubtaskExecution).join(
-        models.ProjectExecution,
-        models.ProjectSubtaskExecution.execution_id == models.ProjectExecution.execution_id
-    ).filter(
-        models.ProjectExecution.task_assignment_id == task_id,
-        models.ProjectSubtaskExecution.subtask_id == subtask.id,
-        models.ProjectSubtaskExecution.subtask_end_time.isnot(None)
-    ).first()
-
-    if completed:
+    # 🔥 1. CHECK IF ALREADY COMPLETED (subtasks sent back for rework can be done again)
+    task_row = db.query(models.TaskAssignment).filter(models.TaskAssignment.id == task_id).first()
+    if task_row.completion_status == tl.SUBMITTED:
+        raise HTTPException(400, "This task is waiting for review")
+    if subtask.id in tl.done_subtask_ids(db, task_row):
         raise HTTPException(400, "Subtask already completed")
 
     # 🔥 2. CHECK IF INCOMPLETE FROM OLD EXECUTION (RESUME)
@@ -2662,22 +2589,13 @@ def end_subtask(
     db.commit()
     db.refresh(subtask_exec)
 
-    # 🔥 4. CHECK PROJECT COMPLETION
-    total = db.query(models.task_assignment_subtasks).filter_by(
-        assignment_id=task_id
-    ).count()
-
-    completed = db.query(models.ProjectSubtaskExecution).join(
-        models.ProjectExecution,
-        models.ProjectSubtaskExecution.execution_id == models.ProjectExecution.execution_id
-    ).filter(
-        models.ProjectExecution.task_assignment_id == task_id,
-        models.ProjectSubtaskExecution.subtask_end_time.isnot(None)
-    ).count()
+    # 🔥 4. ALL SUBTASKS DONE? (the engineer then presses "I have completed")
+    prog = tl.progress(db, db.query(models.TaskAssignment).filter(models.TaskAssignment.id == task_id).first())
 
     return {
         "message": "✅ Subtask ended",
-        "is_project_completed": total > 0 and completed >= total
+        "is_project_completed": prog["is_completed"],
+        "all_subtasks_done": prog["all_subtasks_done"],
     }
 @router.post("/tasks/{task_id}/end")
 def end_project(task_id: int, db: Session = Depends(get_db), current_user = Depends(get_current_user)):
@@ -2694,22 +2612,11 @@ def end_project(task_id: int, db: Session = Depends(get_db), current_user = Depe
     # 🔥 END CURRENT SHIFT
     execution.end_time = datetime.now()
 
-    # 🔥 CHECK GLOBAL COMPLETION
-    total = db.query(models.task_assignment_subtasks).filter_by(
-        assignment_id=task_id
-    ).count()
-
-    completed = db.query(models.ProjectSubtaskExecution).join(
-        models.ProjectExecution,
-        models.ProjectSubtaskExecution.execution_id == models.ProjectExecution.execution_id
-    ).filter(
-        models.ProjectExecution.task_assignment_id == task_id,
-        models.ProjectSubtaskExecution.subtask_end_time.isnot(None)
-    ).count()
-
+    # 🔥 CHECK COMPLETION
+    prog = tl.progress(db, db.query(models.TaskAssignment).filter(models.TaskAssignment.id == task_id).first())
     db.commit()
 
-    if total > 0 and completed >= total:
+    if prog["is_completed"]:
         return {
             "message": "✅ Project fully completed",
             "is_completed": True
@@ -2719,6 +2626,7 @@ def end_project(task_id: int, db: Session = Depends(get_db), current_user = Depe
         "message": "Shift ended → You can restart later",
         "is_completed": False
     }
+
 
 # @router.get("/tasks/{task_id}/subtask-logs")
 # def get_logs(task_id: int, db: Session = Depends(get_db)):
@@ -2772,6 +2680,7 @@ def get_logs(task_id: int, db: Session = Depends(get_db), current_user = Depends
 
         return [
             {
+                "subtask_id": log.subtask_id,
                 "subtask_name": subtask_name,
                 "category": category,
                 "test_type": test_type,
@@ -2968,13 +2877,10 @@ def get_task_manage_list(
             })
             continue
 
-        # Get all subtask execution records
-        sub_execs = db.query(models.ProjectSubtaskExecution).filter(
-            models.ProjectSubtaskExecution.subtask_id.in_(subtask_ids)
-        ).all()
-
-        total_subtasks = len(subtask_ids)
-        completed_subtasks = sum(1 for e in sub_execs if e.subtask_end_time is not None)
+        # Progress of THIS task only (older code counted other tasks' subtasks too)
+        prog = tl.progress(db, task)
+        total_subtasks = prog["total_subtasks"]
+        completed_subtasks = prog["completed_subtasks"]
 
         # Main execution record
         execution = db.query(models.ProjectExecution).filter(
@@ -2991,8 +2897,12 @@ def get_task_manage_list(
             "assigned_at": getattr(task, "assigned_at", None),
         }
 
-        # Logic: Completed only if ALL subtasks are completed
-        if total_subtasks > 0 and completed_subtasks >= total_subtasks:
+        task_data["work_status"] = tl.work_status(db, task, prog)
+        task_data["timer"] = tl.timer_info(task)
+        task_data["customer_deadline"] = tl.customer_deadline(db, task.project_id)
+
+        # Completed only when the member accepted it (older tasks: all subtasks done)
+        if prog["is_completed"]:
             completed.append(task_data)
         elif completed_subtasks > 0 or (execution and execution.start_time):
             in_progress.append(task_data)

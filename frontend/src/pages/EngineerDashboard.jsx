@@ -149,6 +149,7 @@ import axios from "axios";
 import { useNavigate } from "react-router-dom";
 import TopBar from "../components/TopBar";
 import { useT, STAGE_LABELS } from "../i18n";
+import { TimerBadge, CustomerDeadline, WorkStatusBadge, secondsLeft } from "../components/TaskTimer";
 
 // Work can only start after the member approves the device-collection proof
 const needsProof = (stage) => stage === "collection" || stage === "proof_rejected";
@@ -188,10 +189,8 @@ const EngineerDashboard = () => {
   // ==================== IMPROVED COMPLETION LOGIC ====================
   const processedTasks = useMemo(() => {
     return tasks.map(task => {
-      // Strong completion check: either backend says completed OR all subtasks done
-      const isCompleted = task.is_completed === true || 
-                         (task.is_in_progress === false && task.end_time);
-      
+      // Completed = the member accepted the work (the server decides)
+      const isCompleted = task.is_completed === true;
       return { ...task, isCompleted };
     });
   }, [tasks]);
@@ -204,14 +203,18 @@ const EngineerDashboard = () => {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
-  const delayedTasks = processedTasks.filter(task => {
+  // Late = the member's time limit has run out, or the customer's deadline has passed
+  const isLate = (task) => {
     if (task.isCompleted) return false;
-    const deadline = task.deadline || task.due_date || task.end_date;
+    const left = secondsLeft(task.timer);
+    if (left !== null && left < 0) return true;
+    const deadline = task.customer_deadline || task.deadline;
     if (!deadline) return false;
     const dueDate = new Date(deadline);
     dueDate.setHours(0, 0, 0, 0);
     return dueDate < today;
-  }).length;
+  };
+  const delayedTasks = processedTasks.filter(isLate).length;
 
   // Filtered tasks based on toggle
   const filteredTasks = useMemo(() => {
@@ -363,17 +366,7 @@ const EngineerDashboard = () => {
                         </p>
                       </div>
 
-                      <span
-                        className={`px-4 py-1 text-xs font-semibold rounded-2xl ${
-                          task.isCompleted
-                            ? "bg-emerald-100 text-emerald-700"
-                            : delayedTasks > 0 && !task.isCompleted
-                            ? "bg-red-100 text-red-700"
-                            : "bg-amber-100 text-amber-700"
-                        }`}
-                      >
-                        {task.isCompleted ? t("Completed") : t("In Progress")}
-                      </span>
+                      <WorkStatusBadge status={task.work_status || (task.isCompleted ? "completed" : "in_progress")} />
                     </div>
 
                     <div className="space-y-4 text-sm">
@@ -385,12 +378,24 @@ const EngineerDashboard = () => {
                           </span>
                         </div>
                       )}
-                      {task.timeline_end && (
+                      <div className="flex justify-between items-center">
+                        <span className="text-gray-500">{t("Time limit")}</span>
+                        <TimerBadge timer={task.timer} />
+                      </div>
+                      <div>
+                        <CustomerDeadline date={task.customer_deadline} />
+                      </div>
+                      {task.total_subtasks > 0 && (
                         <div className="flex justify-between">
-                          <span className="text-gray-500">{t("Timeline")}</span>
+                          <span className="text-gray-500">{t("Subtasks")}</span>
                           <span className="font-medium text-gray-800">
-                            {new Date(task.timeline_start).toLocaleDateString()} → {new Date(task.timeline_end).toLocaleDateString()}
+                            {t("{a} of {b} done", { a: task.completed_subtasks, b: task.total_subtasks })}
                           </span>
+                        </div>
+                      )}
+                      {task.work_status === "rework" && task.review_note && (
+                        <div className="text-orange-700 bg-orange-50 rounded-xl px-3 py-2">
+                          {t("Your member asked for rework")}: {task.review_note}
                         </div>
                       )}
                       <div className="flex justify-between">
@@ -401,14 +406,6 @@ const EngineerDashboard = () => {
                         <span className="text-gray-500">{t("Return Mode")}</span>
                         <span className="font-medium text-gray-800">{task.return_mode || "—"}</span>
                       </div>
-                      {task.deadline && (
-                        <div className="flex justify-between">
-                          <span className="text-gray-500">{t("Deadline")}</span>
-                          <span className="font-medium text-gray-800">
-                            {new Date(task.deadline).toLocaleDateString('en-IN')}
-                          </span>
-                        </div>
-                      )}
                     </div>
                   </div>
 
@@ -423,6 +420,8 @@ const EngineerDashboard = () => {
                         </button>
                       ) : task.stage === "proof_submitted" ? (
                         <span className="px-4 py-3 text-sm text-blue-700">{t("Waiting for your member to check the proof")}</span>
+                      ) : task.work_status === "submitted" ? (
+                        <span className="px-4 py-3 text-sm text-purple-700">{t("Sent for review. Waiting for your member.")}</span>
                       ) : (
                         <button
                           onClick={() => navigate(`/perform-task/${task.id}`)}

@@ -112,6 +112,7 @@ class User(Base):
     skills = Column(String(255), nullable=True)
     id_proof_file = Column(String(255), nullable=True)
     photo_file = Column(String(255), nullable=True)
+    resume_file = Column(String(255), nullable=True)   # engineer sign-up: CV (PDF / Word)
     language = Column(String(10), default="en")
     created_at = Column(DateTime, default=datetime.utcnow)
   
@@ -172,6 +173,10 @@ class Project(Base):
     # The Tionix member the Super Admin gave this project to
     member_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     member_assigned_at = Column(DateTime, nullable=True)
+
+    # Set when the Super Admin created the project for a customer
+    created_by_admin = Column(Boolean, nullable=True, default=False)
+    created_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
 
 class ClientContactPerson(Base):
     __tablename__ = "ClientContactPerson"
@@ -263,6 +268,19 @@ class TaskAssignment(Base):
     timeline_start = Column(DateTime, nullable=True)
     timeline_end = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+    # Member's timer for the engineer (times in UTC)
+    timer_status = Column(String(20), nullable=True)        # running | paused | done (None = no timer)
+    timer_remaining_s = Column(Integer, nullable=True)     # seconds left while paused / when done
+
+    # Engineer says "I have completed" -> member accepts or sends back for rework
+    completion_status = Column(String(20), nullable=True)  # submitted | accepted | rework
+    completion_note = Column(Text, nullable=True)          # engineer's note when submitting
+    completed_at = Column(DateTime, nullable=True)
+    review_note = Column(Text, nullable=True)              # member's note (reason for rework)
+    reviewed_at = Column(DateTime, nullable=True)
+    rework_since = Column(DateTime, nullable=True)         # local time the rework started
+    rework_subtask_ids = Column(String(500), nullable=True)  # comma separated subtask ids to redo
     # No test_type, created_at, updated_at here
     subtasks = relationship(
         "SubTask",
@@ -404,4 +422,16 @@ class LocationPing(Base):
     latitude = Column(Float, nullable=False)
     longitude = Column(Float, nullable=False)
     accuracy_m = Column(Float, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class TaskEvent(Base):
+    """History of a task: timer changes, completion, rework."""
+    __tablename__ = "task_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    assignment_id = Column(Integer, ForeignKey("task_assignments.id"), nullable=False, index=True)
+    action = Column(String(40), nullable=False)
+    detail = Column(Text, nullable=True)
+    by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)

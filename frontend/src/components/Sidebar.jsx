@@ -11,6 +11,7 @@ import {
   Inbox,
   UserCheck,
   ShieldCheck,
+  Timer,
 } from "lucide-react";
 import { useT, useI18n, LanguageSwitcher } from "../i18n";
 
@@ -121,6 +122,11 @@ function Sidebar({ role, isCollapsed, setIsCollapsed }) {
                 <Inbox size={20} className="text-blue-500" />
                 {!isCollapsed && <span>{t("Project inbox")}</span>}
               </Link>
+              <Link to="/create-project" onClick={(e) => handleIconClick(e)}
+                className={`flex items-center px-3 py-2 rounded-xl transition hover:bg-blue-50 ${isCollapsed ? "justify-center" : "gap-3"}`}>
+                <FolderPlus size={20} className="text-blue-500" />
+                {!isCollapsed && <span>{t("Create project")}</span>}
+              </Link>
             </>
           )}
 
@@ -129,6 +135,14 @@ function Sidebar({ role, isCollapsed, setIsCollapsed }) {
               className={`flex items-center px-3 py-2 rounded-xl transition hover:bg-blue-50 ${isCollapsed ? "justify-center" : "gap-3"}`}>
               <ShieldCheck size={20} className="text-blue-500" />
               {!isCollapsed && <span>{t("Device proof check")}</span>}
+            </Link>
+          )}
+
+          {isUser && (
+            <Link to="/task-board" onClick={(e) => handleIconClick(e)}
+              className={`flex items-center px-3 py-2 rounded-xl transition hover:bg-blue-50 ${isCollapsed ? "justify-center" : "gap-3"}`}>
+              <Timer size={20} className="text-blue-500" />
+              {!isCollapsed && <span>{t("Deadlines & reviews")}</span>}
             </Link>
           )}
 

@@ -30,17 +30,12 @@ PositiveInt = Annotated[int, Ge(1)]
 PositiveFloat = Annotated[float, Gt(0)]
 # MobileNumber = Annotated[str, Len(min_length=8, max_length=15)]
 def validate_mobile(v: str):
+    # Any phone format is accepted (no country code or digit rules); only the length is limited
     if not v:
         return v
-
-    if not re.fullmatch(r"\+?\d+", v):
-        raise ValueError("Invalid phone number format")
-
-    digits = re.sub(r"\D", "", v)
-
-    if len(digits) < 8 or len(digits) > 15:
-        raise ValueError("Phone number must contain 8 to 15 digits")
-
+    v = v.strip()
+    if len(v) > 20:
+        raise ValueError("Phone number is too long (max 20 characters)")
     return v
 
 MobileNumber = Annotated[
@@ -146,22 +141,13 @@ class UserCreate(BaseModel):
     @field_validator("mobile_number")
     @classmethod
     def validate_mobile(cls, v: str | None) -> str | None:
-        if not v:
+        # Any phone format is accepted; only the length is limited
+        if not v or not v.strip():
             return None
-
-        cleaned = v.strip().replace(" ", "")
-
-        if not cleaned.startswith("+"):
-            raise ValueError("Mobile number must start with country code (e.g. +91)")
-
-        digits = cleaned[1:]
-        if not digits.isdigit():
-            raise ValueError("Mobile number can only contain digits after +")
-
-        if len(digits) < 8 or len(digits) > 15:
-            raise ValueError("Mobile number must be 8 to 15 digits")
-
-        return cleaned  # Return clean format with +
+        v = v.strip()
+        if len(v) > 20:
+            raise ValueError("Phone number is too long (max 20 characters)")
+        return v
     @field_validator("permissions")
     @classmethod
     def validate_known_permissions(cls, v: List[str]) -> List[str]:
@@ -465,7 +451,8 @@ class StartDay(BaseModel):
     task_id: int
 
 class StartSubtask(BaseModel):
-    subtask_name: str
+    subtask_name: Optional[str] = None
+    subtask_id: Optional[int] = None
 
     model_config = ConfigDict(extra='ignore')   # ← This fixes 422 if extra fields are sent
 

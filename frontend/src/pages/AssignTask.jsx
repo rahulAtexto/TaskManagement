@@ -664,6 +664,7 @@ import Header from "@editorjs/header";
 import List from "@editorjs/list";
 import Paragraph from "@editorjs/paragraph";
 import { Upload, X } from "lucide-react";
+import AdminTag from "../components/AdminTag";
 
 const BASE_URL = "/api";
 
@@ -696,6 +697,9 @@ function TaskAssign() {
   const [isAlreadyAssigned, setIsAlreadyAssigned] = useState(false);
   const [checkingAssignment, setCheckingAssignment] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  // Member's time limit for the engineer (optional)
+  const [timerAmount, setTimerAmount] = useState("");
+  const [timerUnit, setTimerUnit] = useState("hours");
 
   // Editor & Files
   const [additionalNotes, setAdditionalNotes] = useState("");
@@ -780,8 +784,8 @@ const openFile = (fullPath) => {
   // remove starting slash if exists
   const cleanedPath = fullPath.replace(/^\/+/, "");
 
-  // hosted domain url
-  const fileUrl = `https://trackmanagement.texto-qa.in/${cleanedPath}`;
+  // same website the page is on (works on any domain and on localhost)
+  const fileUrl = `${window.location.origin}/${cleanedPath}`;
 
   window.open(fileUrl, "_blank");
 };
@@ -919,10 +923,8 @@ useEffect(() => {
 
     axios.get(`${BASE_URL}/subtasks`, authHeader)
       .then(res => {
-        const filtered = res.data.filter(s => 
-          s.test_type?.trim() === derivedTestType && !s.deleted
-        );
-        setSubtasks(filtered);
+        // Show every subtask, so the member can give the engineer any of them
+        setSubtasks((res.data || []).filter(s => !s.deleted));
         setSelectedSubtasks([]);
       })
       .catch(err => {
@@ -931,16 +933,17 @@ useEffect(() => {
       });
   }, [project, derivedTestType]);
 
-  // Group subtasks by category
+  // Group subtasks by test type; the project's own type comes first
   const groupedSubtasks = useMemo(() => {
     const groups = {};
     subtasks.forEach(s => {
-      const cat = s.category || "Uncategorized";
-      if (!groups[cat]) groups[cat] = [];
-      groups[cat].push(s);
+      const type = s.test_type?.trim() || "Other";
+      if (!groups[type]) groups[type] = [];
+      groups[type].push(s);
     });
-    return Object.entries(groups);
-  }, [subtasks]);
+    return Object.entries(groups).sort(([a], [b]) =>
+      (a === derivedTestType ? -1 : b === derivedTestType ? 1 : a.localeCompare(b)));
+  }, [subtasks, derivedTestType]);
 
   const clientName = useMemo(() => {
     if (!project?.client_id) return "-";
@@ -977,16 +980,25 @@ useEffect(() => {
     setFilePreview(prev => prev.filter((_, i) => i !== index));
   };
 
-  const toggleSubtask = (name) => {
+  // Selection is kept by subtask id (two subtasks can share a name in different test types)
+  const toggleSubtask = (id) => {
     setSelectedSubtasks(prev =>
-      prev.includes(name) ? prev.filter(s => s !== name) : [...prev, name]
+      prev.includes(id) ? prev.filter(s => s !== id) : [...prev, id]
     );
   };
 
   const handleSelectAll = () => {
-    const allNames = subtasks.map(s => s.subtask_name);
+    const allIds = subtasks.map(s => s.id);
     setSelectedSubtasks(prev =>
-      prev.length === allNames.length ? [] : allNames
+      prev.length === allIds.length ? [] : allIds
+    );
+  };
+
+  const toggleGroup = (items) => {
+    const ids = items.map(s => s.id);
+    const allOn = ids.every(id => selectedSubtasks.includes(id));
+    setSelectedSubtasks(prev =>
+      allOn ? prev.filter(id => !ids.includes(id)) : [...new Set([...prev, ...ids])]
     );
   };
 
@@ -1005,6 +1017,10 @@ useEffect(() => {
       alert("Please fill all required fields");
       return;
     }
+    if (timerAmount !== "" && !(parseFloat(timerAmount) > 0)) {
+      alert("Time limit must be more than 0");
+      return;
+    }
 
     setLoading(true);
     setAssignMessage("");
@@ -1021,7 +1037,15 @@ useEffect(() => {
     payload.append("return_email", returnEmail || "");
     payload.append("test_type", derivedTestType);
     payload.append("additional_notes", additionalNotes || "");
-    payload.append("subtasks", JSON.stringify(selectedSubtasks));
+    payload.append(
+      "subtasks",
+      JSON.stringify(subtasks.filter(s => selectedSubtasks.includes(s.id)).map(s => s.subtask_name))
+    );
+    payload.append("subtask_ids", JSON.stringify(selectedSubtasks));
+    if (timerAmount !== "") {
+      payload.append("timer_amount", parseFloat(timerAmount));
+      payload.append("timer_unit", timerUnit);
+    }
     additionalAttachments.forEach(file => payload.append("additional_attachments", file));
 
     try {
@@ -1036,6 +1060,7 @@ useEffect(() => {
 
       // Reset form
       setSelectedSubtasks([]);
+      setTimerAmount("");
       setReturnMode("");
       setReturnAddress("");
       setReturnContact("");
@@ -1110,6 +1135,7 @@ useEffect(() => {
                         className={`px-4 py-3 hover:bg-gray-100 cursor-pointer flex items-center ${isCompleted ? "text-red-600" : "text-gray-800"}`}
                       >
                         #{p.project_id} — {p.project_type}
+                        {p.created_by_admin && <AdminTag className="ml-2" />}
                         {isCompleted && <span className="ml-auto text-xs font-medium">(Completed)</span>}
                       </div>
                     );
@@ -1124,7 +1150,10 @@ useEffect(() => {
         {project && (
           <div className="bg-white p-6 rounded-2xl shadow">
             {/* Project info grid, description, attachments - unchanged */}
-            <h3 className="text-lg font-semibold text-gray-700 mb-5">Project Details</h3>
+            <h3 className="text-lg font-semibold text-gray-700 mb-5">
+              Project Details
+              {project.created_by_admin && <AdminTag className="ml-3" />}
+            </h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5 text-sm mb-8">
               {[
                 ["Service", project.service || "-"],
@@ -1138,7 +1167,8 @@ useEffect(() => {
                 ["Pickup Type", project.pickup_type || "-"],
                 ["Contact Person", project.contact_person || "-"],
                 ["Phone", project.phone || "-"],
-                ["No. of Days", project.no_of_days || "-"],
+                ["No. of Days", project.no_of_days || project.total_days_assigned || "-"],
+                ["Customer Deadline", project.deadline ? new Date(project.deadline).toLocaleDateString() : "-"],
               ].map(([label, value], i) => (
                 <div key={i} className="bg-gray-50 p-3 rounded-lg border">
                   <p className="text-gray-500 text-xs">{label}</p>
@@ -1264,6 +1294,7 @@ useEffect(() => {
 
 <input
   placeholder="Mobile Number"
+  maxLength={20}
   value={returnMobile}
   onChange={e => setReturnMobile(e.target.value)}
   className="w-full px-4 py-3 border border-gray-300 rounded-xl"
@@ -1280,49 +1311,111 @@ useEffect(() => {
             {/* Subtasks with Category - NEW DESIGN */}
             <div className="md:col-span-2 bg-white p-6 rounded-2xl shadow">
               <div className="flex justify-between items-center mb-4">
-                <h3 className="font-semibold text-gray-700">Subtask Assignment</h3>
+                <h3 className="font-semibold text-gray-700">Subtask Assignment <span className="text-red-500">*</span></h3>
                 <button onClick={handleSelectAll} className="text-blue-600 text-sm hover:underline">
                   {selectedSubtasks.length === subtasks.length ? "Unselect All" : "Select All"}
                 </button>
               </div>
 
-              <span className="text-sm text-gray-600 block mb-4">{derivedTestType}</span>
+              <p className="text-sm text-gray-600 mb-4">
+                All subtasks are listed. This project is: <b>{derivedTestType}</b>
+                <span className="ml-3 text-blue-700">{`${selectedSubtasks.length} selected`}</span>
+              </p>
 
               {groupedSubtasks.length > 0 ? (
                 <div className="space-y-8">
-                  {groupedSubtasks.map(([category, items]) => (
-                    <div key={category}>
-                      <h4 className="font-medium text-gray-700 mb-3 border-b pb-2 capitalize">
-                        {category}
-                      </h4>
+                  {groupedSubtasks.map(([type, items]) => (
+                    <div key={type}>
+                      <div className="flex items-center justify-between mb-3 border-b pb-2">
+                        <h4 className="font-medium text-gray-700">
+                          {type}
+                          {type === derivedTestType && (
+                            <span className="ml-2 text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">This project</span>
+                          )}
+                        </h4>
+                        <button type="button" onClick={() => toggleGroup(items)} className="text-blue-600 text-xs hover:underline">
+                          {items.every(s => selectedSubtasks.includes(s.id)) ? "Unselect group" : "Select group"}
+                        </button>
+                      </div>
                       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-                        {items.map(s => (
-                          <label
-                            key={s.id}
-                            className={`p-4 rounded-xl border cursor-pointer transition-all flex items-center gap-2
-                              ${selectedSubtasks.includes(s.subtask_name) 
-                                ? "bg-blue-50 border-blue-500" 
-                                : "bg-gray-50 hover:border-blue-400"}`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={selectedSubtasks.includes(s.subtask_name)}
-                              onChange={() => toggleSubtask(s.subtask_name)}
-                              className="hidden"
-                            />
-                            <div>
-                              <span className="text-sm font-medium block">{s.subtask_name}</span>
-                              <span className="text-xs text-gray-500">({s.category})</span>
-                            </div>
-                          </label>
-                        ))}
+                        {items.map(s => {
+                          const on = selectedSubtasks.includes(s.id);
+                          return (
+                            <label
+                              key={s.id}
+                              className={`p-4 rounded-xl border cursor-pointer transition-all flex items-center gap-2
+                                ${on ? "bg-blue-50 border-blue-500" : "bg-gray-50 hover:border-blue-400"}`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={on}
+                                onChange={() => toggleSubtask(s.id)}
+                                className="w-4 h-4 accent-blue-600"
+                              />
+                              <div>
+                                <span className="text-sm font-medium block">{s.subtask_name}</span>
+                                {s.category && <span className="text-xs text-gray-500">({s.category})</span>}
+                              </div>
+                            </label>
+                          );
+                        })}
                       </div>
                     </div>
                   ))}
                 </div>
               ) : (
-                <p className="text-gray-500 italic">No subtasks available for {derivedTestType}</p>
+                <p className="text-gray-500 italic">No subtasks yet. Add them on the Subtask page first.</p>
               )}
+            </div>
+
+            {/* Time limit for the engineer */}
+            <div className="md:col-span-2 bg-white p-6 rounded-2xl shadow">
+              <h3 className="font-semibold text-gray-700">Time Limit for the Engineer</h3>
+              <p className="text-sm text-gray-500 mt-1 mb-4">
+                Optional. The timer starts as soon as you assign. You can pause, resume, give more time
+                or set a new end later on the Deadlines &amp; Reviews page.
+                {project.deadline && (
+                  <span className="block mt-1 text-gray-700">
+                    {`Customer deadline: ${new Date(project.deadline).toLocaleDateString()}`}
+                  </span>
+                )}
+              </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <input
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  value={timerAmount}
+                  onChange={(e) => setTimerAmount(e.target.value)}
+                  placeholder="e.g. 8"
+                  className="w-32 px-4 py-3 border border-gray-300 rounded-xl"
+                />
+                <select
+                  value={timerUnit}
+                  onChange={(e) => setTimerUnit(e.target.value)}
+                  className="px-4 py-3 border border-gray-300 rounded-xl"
+                >
+                  <option value="hours">Hours</option>
+                  <option value="days">Days</option>
+                </select>
+                <div className="flex flex-wrap gap-2">
+                  {[2, 3, 7, 8, 9, 10].map(n => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setTimerAmount(String(n))}
+                      className={`px-3 py-1.5 rounded-lg border text-sm ${String(n) === timerAmount ? "bg-blue-600 text-white border-blue-600" : "bg-gray-50 hover:border-blue-400"}`}
+                    >
+                      {n}
+                    </button>
+                  ))}
+                  {timerAmount !== "" && (
+                    <button type="button" onClick={() => setTimerAmount("")} className="px-3 py-1.5 text-sm text-gray-500 hover:underline">
+                      No timer
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
 
             {/* Additional Notes Editor */}

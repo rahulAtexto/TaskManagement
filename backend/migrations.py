@@ -19,6 +19,7 @@ NEW_COLUMNS = {
         "skills": "VARCHAR(255)",
         "id_proof_file": "VARCHAR(255)",
         "photo_file": "VARCHAR(255)",
+        "resume_file": "VARCHAR(255)",
         "language": "VARCHAR(10)",
         "created_at": "TIMESTAMP",
     },
@@ -33,6 +34,8 @@ NEW_COLUMNS = {
     "projects": {
         "member_id": "INTEGER",
         "member_assigned_at": "TIMESTAMP",
+        "created_by_admin": "BOOLEAN DEFAULT FALSE",
+        "created_by_user_id": "INTEGER",
     },
     "task_assignments": {
         "member_id": "INTEGER",
@@ -40,6 +43,15 @@ NEW_COLUMNS = {
         "timeline_start": "TIMESTAMP",
         "timeline_end": "TIMESTAMP",
         "created_at": "TIMESTAMP",
+        "timer_status": "VARCHAR(20)",
+        "timer_remaining_s": "INTEGER",
+        "completion_status": "VARCHAR(20)",
+        "completion_note": "TEXT",
+        "completed_at": "TIMESTAMP",
+        "review_note": "TEXT",
+        "reviewed_at": "TIMESTAMP",
+        "rework_since": "TIMESTAMP",
+        "rework_subtask_ids": "VARCHAR(500)",
     },
 }
 

@@ -76,14 +76,27 @@ If someone was logged in before this update, they are asked to log in once more.
 
 1. **Customer** creates a project.
 2. **Super Admin** gives it to a Tionix member (Menu → *Project inbox*).
-3. **Member** assigns an engineer (*Assign Task*). The task is now at stage *Collect device*.
+3. **Member** assigns an engineer (*Assign Task*). Every subtask is listed (grouped by test type), so the
+   member can pick any of them. They can also set a time limit (for example 8 hours or 3 days); the timer
+   starts at once. The task is now at stage *Collect device*.
 4. **Engineer** opens the task → *Collect device*: model number, IMEI, device photo, selfie,
    signature and name of the person handing over, and location. Then *Submit proof*.
-5. **Member** checks it (Menu → *Device proof check*): approve and set the timeline, or reject with a reason
+5. **Member** checks it (Menu → *Device proof check*): approve, or reject with a reason
    (the engineer then submits again).
 6. **Member** starts the task (*Manage Task*). Starting is blocked until the proof is approved.
 7. **Engineer** works through the subtasks. Their location is saved when they accept, start/finish a subtask,
    finish, and every 2 minutes while the task page is open.
+8. When every subtask is done, the **engineer** presses *I have completed*.
+9. **Member** opens Menu → *Deadlines & reviews* and either *Accepts* it (the task is completed), or
+   *Sends it back*: they tick the subtasks to redo and write the reason. Only those subtasks open again;
+   the member starts a new shift and the engineer redoes them. Everything is kept in the task's history.
+
+### Deadlines and the timer
+
+- The customer's deadline (from the project form) is shown to the Super Admin, the member and the engineer.
+- On *Deadlines & reviews* the member can pause and resume the timer, give more time (hours or days),
+  or set a new end date. If time runs out the task shows *Overdue*, but the engineer can keep working.
+- The Super Admin sees every task there; a member sees only their own.
 
 Tasks assigned before this update count as already approved, so they carry on as before.
 

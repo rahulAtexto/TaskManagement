@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import { useT } from "../i18n";
 import { authHeaders, errorText } from "../utils/auth";
+import AdminTag from "../components/AdminTag";
 
 /** Super Admin: every customer project, and which Tionix member handles it. */
 export default function ProjectInbox() {
@@ -84,7 +85,10 @@ export default function ProjectInbox() {
             )}
             {shown.map((r) => (
               <tr key={r.id} className="border-t">
-                <td className="px-4 py-3 font-medium text-gray-900">{r.project_id}</td>
+                <td className="px-4 py-3 font-medium text-gray-900">
+                  {r.project_id}
+                  {r.created_by_admin && <AdminTag className="ml-2" />}
+                </td>
                 <td className="px-4 py-3">{r.client_name}</td>
                 <td className="px-4 py-3">{r.project_type}</td>
                 <td className="px-4 py-3">{[r.city, r.country].filter(Boolean).join(", ") || "—"}</td>

@@ -14,7 +14,7 @@ Every rule about "who may see what" comes from access.py.
 import os
 import re
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 import access
 import models
+import task_logic as tl
 from access import CLIENT, ENGINEER, MEMBER, SUPERADMIN, role_of
 from routes.user_routes import (
     check_user_id_username_conflict,
@@ -44,16 +45,24 @@ os.makedirs(SIGNUP_DIR, exist_ok=True)
 
 IMAGE_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/heic": ".heic"}
 DOC_TYPES = {**IMAGE_TYPES, "application/pdf": ".pdf"}
+RESUME_TYPES = {
+    "application/pdf": ".pdf",
+    "application/msword": ".doc",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+}
+RESUME_EXTS = {".pdf": "application/pdf", ".doc": "application/msword",
+               ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
 MAX_FILE_BYTES = 8 * 1024 * 1024  # 8 MB
 
 
 # ───────────────────────── helpers ─────────────────────────
-def _save_upload(upload: Optional[UploadFile], folder: str, allowed: dict, label: str, required=True):
+def _save_upload(upload: Optional[UploadFile], folder: str, allowed: dict, label: str, required=True,
+                 content_type: Optional[str] = None):
     if upload is None or not upload.filename:
         if required:
             raise HTTPException(400, f"{label} is required")
         return None
-    ext = allowed.get((upload.content_type or "").lower())
+    ext = allowed.get((content_type or upload.content_type or "").lower())
     if not ext:
         raise HTTPException(400, f"{label}: this file type is not allowed")
     data = upload.file.read(MAX_FILE_BYTES + 1)
@@ -119,6 +128,10 @@ def signup_customer(
         raise HTTPException(400, "Company name and contact name are required")
     if not re.fullmatch(r"\S+@\S+\.\S+", email.strip()):
         raise HTTPException(400, "Please enter a valid email")
+    if not mobile.strip():
+        raise HTTPException(400, "Mobile Number is required")
+    if len(mobile.strip()) > 20:
+        raise HTTPException(400, "Phone number is too long (max 20 characters)")
     check_user_id_username_conflict(db, username)
 
     client = models.Client(
@@ -157,8 +170,7 @@ def signup_engineer(
     user_id: str = Form(...),
     password: str = Form(...),
     language: str = Form("en"),
-    id_proof: UploadFile = File(...),
-    photo: UploadFile = File(...),
+    resume: Optional[UploadFile] = File(None),  # CV: PDF or Word (required, checked below)
     db: Session = Depends(get_db),
 ):
     user_id = _check_login_id(user_id)
@@ -167,12 +179,19 @@ def signup_engineer(
         raise HTTPException(400, "Name is required")
     if not re.fullmatch(r"\S+@\S+\.\S+", email.strip()):
         raise HTTPException(400, "Please enter a valid email")
+    if not mobile.strip():
+        raise HTTPException(400, "Mobile Number is required")
+    if len(mobile.strip()) > 20:
+        raise HTTPException(400, "Phone number is too long (max 20 characters)")
     check_user_id_username_conflict(db, user_id)
     if db.query(models.User).filter(models.User.email == email.strip()).first():
         raise HTTPException(400, "Email already exists")
 
-    id_file = _save_upload(id_proof, SIGNUP_DIR, DOC_TYPES, "ID proof")
-    photo_file = _save_upload(photo, SIGNUP_DIR, IMAGE_TYPES, "Photo")
+    # Some browsers send Word files without a clear type: then go by the file ending
+    resume_type = (resume.content_type or "").lower() if resume else ""
+    if resume and resume.filename and resume_type not in RESUME_TYPES:
+        resume_type = RESUME_EXTS.get(os.path.splitext(resume.filename)[1].lower(), resume_type)
+    resume_file = _save_upload(resume, SIGNUP_DIR, RESUME_TYPES, "Resume", content_type=resume_type)
 
     engineer = models.User(
         name=name.strip(),
@@ -186,8 +205,7 @@ def signup_engineer(
         country=country.strip(),
         city=city.strip() or None,
         skills=skills.strip()[:255] or None,
-        id_proof_file=id_file,
-        photo_file=photo_file,
+        resume_file=resume_file,
         language="zh" if language == "zh" else "en",
         organization_id=access.default_organization_id(db),
         ft_test_rate_per_day=0,
@@ -221,6 +239,7 @@ def list_signups(status: str = "pending", db: Session = Depends(get_db), current
         "engineers": [{
             "id": u.id, "name": u.name, "user_id": u.user_id, "email": u.email,
             "mobile": u.mobile_number, "country": u.country, "city": u.city, "skills": u.skills,
+            "has_resume": bool(u.resume_file),
             "has_id_proof": bool(u.id_proof_file), "has_photo": bool(u.photo_file),
             "created_at": u.created_at,
         } for u in engineers],
@@ -229,19 +248,24 @@ def list_signups(status: str = "pending", db: Session = Depends(get_db), current
 
 @router.get("/signups/engineer/{user_pk}/file/{which}")
 def signup_file(user_pk: int, which: str, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
-    """ID proof / photo of an engineer. Super Admin, or the engineer's own member."""
+    """Resume (or, for older sign-ups, ID proof / photo) of an engineer.
+    Super Admin, or the engineer's own member."""
     role = role_of(current_user)
     eng = db.query(models.User).filter(models.User.id == user_pk).first()
-    if not eng or which not in ("id_proof", "photo"):
+    if not eng or which not in ("resume", "id_proof", "photo"):
         raise HTTPException(404, "Not found")
     allowed = role == SUPERADMIN or (role == MEMBER and eng.manager_id == current_user.id) \
         or (role == ENGINEER and eng.id == current_user.id)
     if not allowed:
         raise HTTPException(404, "Not found")
-    name = eng.id_proof_file if which == "id_proof" else eng.photo_file
+    name = {"resume": eng.resume_file, "id_proof": eng.id_proof_file, "photo": eng.photo_file}[which]
     path = os.path.join(SIGNUP_DIR, os.path.basename(name or ""))
     if not name or not os.path.isfile(path):
         raise HTTPException(404, "Not found")
+    if which == "resume":
+        ext = os.path.splitext(name)[1]
+        return FileResponse(path, filename=f"resume-{eng.user_id}{ext}",
+                            headers={"Cache-Control": "private, no-store"})
     return FileResponse(path)
 
 
@@ -325,6 +349,7 @@ def project_inbox(db: Session = Depends(get_db), current_user=Depends(get_curren
         "client_id": p.client_id, "client_name": clients.get(p.client_id),
         "member_id": p.member_id, "member_name": members.get(p.member_id),
         "member_assigned_at": p.member_assigned_at,
+        "created_by_admin": bool(p.created_by_admin),
     } for p in projects]
 
 
@@ -478,13 +503,10 @@ def review_proof(proof_id: int, body: ProofReview, db: Session = Depends(get_db)
 
     if body.decision == "approve":
         if proof.kind == "collection":
-            if not body.timeline_start or not body.timeline_end:
-                raise HTTPException(400, "Please set the start and end of the timeline")
-            if body.timeline_end <= body.timeline_start:
-                raise HTTPException(400, "Timeline end must be after the start")
-            task.timeline_start = body.timeline_start
-            task.timeline_end = body.timeline_end
+            # The time limit is now set by the member's timer (when assigning or later
+            # on the Deadlines page), so approving no longer asks for a timeline.
             task.stage = "approved"
+            tl.log(db, task, "proof_approved", current_user)
         proof.status = "approved"
     elif body.decision == "reject":
         if not (body.note or "").strip():
@@ -569,3 +591,222 @@ def set_language(body: LanguageIn, db: Session = Depends(get_db), current_user=D
     current_user.language = body.language
     db.commit()
     return {"language": body.language}
+
+
+# ───────────────────────── deadlines, timer and completion ─────────────────────────
+def _names(db, ids):
+    ids = {i for i in ids if i}
+    if not ids:
+        return {}
+    return {u.id: u.name for u in db.query(models.User).filter(models.User.id.in_(ids)).all()}
+
+
+def _task_summary(db, task, names=None):
+    prog = tl.progress(db, task)
+    names = names if names is not None else _names(db, [task.engineer_id, task.member_id])
+    project = db.query(models.Project).filter(models.Project.project_id == task.project_id).first()
+    subtasks = []
+    if prog["ids"]:
+        for st in db.query(models.SubTask).filter(models.SubTask.id.in_(prog["ids"])).all():
+            subtasks.append({
+                "id": st.id, "name": st.subtask_name, "test_type": st.test_type,
+                "done": st.id in prog["done_ids"],
+                "rework": st.id in tl.rework_ids(task) and task.completion_status == tl.REWORK,
+            })
+    return {
+        "id": task.id,
+        "project_id": task.project_id,
+        "project_type": project.project_type if project else None,
+        "engineer_id": task.engineer_id,
+        "engineer_name": names.get(task.engineer_id) or task.engineer_name,
+        "member_name": names.get(task.member_id),
+        "stage": access.stage_of(task),
+        "customer_deadline": tl.customer_deadline(db, task.project_id),
+        "timer": tl.timer_info(task),
+        "work_status": tl.work_status(db, task, prog),
+        "completion_status": task.completion_status,
+        "completion_note": task.completion_note,
+        "completed_at": tl._iso(task.completed_at),
+        "review_note": task.review_note,
+        "total_subtasks": prog["total_subtasks"],
+        "completed_subtasks": prog["completed_subtasks"],
+        "all_subtasks_done": prog["all_subtasks_done"],
+        "subtasks": sorted(subtasks, key=lambda x: x["id"]),
+    }
+
+
+@router.get("/task-board")
+def task_board(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    """Deadlines & reviews page: every task the member (or Super Admin) can see."""
+    access.require_role(current_user, SUPERADMIN, MEMBER)
+    tasks = access.assignments_query(db, current_user).order_by(models.TaskAssignment.id.desc()).all()
+    names = _names(db, [t.engineer_id for t in tasks] + [t.member_id for t in tasks])
+    return [_task_summary(db, t, names) for t in tasks]
+
+
+@router.get("/tasks/{task_id}/overview")
+def task_overview(task_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    """Deadline, timer, progress, completion state and history of one task."""
+    access.require_role(current_user, SUPERADMIN, MEMBER, ENGINEER)
+    task = access.get_assignment(db, current_user, task_id)
+    out = _task_summary(db, task)
+    events = db.query(models.TaskEvent).filter(
+        models.TaskEvent.assignment_id == task.id).order_by(models.TaskEvent.id.desc()).limit(50).all()
+    names = _names(db, [e.by_user_id for e in events])
+    out["events"] = [{
+        "action": e.action, "detail": e.detail, "by": names.get(e.by_user_id),
+        "at": tl._iso(e.created_at),
+    } for e in events]
+    return out
+
+
+class TimerAction(BaseModel):
+    action: str                         # start | pause | resume | extend | set
+    amount: Optional[float] = None      # for start / extend
+    unit: Optional[str] = "hours"       # hours | days
+    end_at: Optional[datetime] = None   # for set (any timezone; stored as UTC)
+
+
+@router.post("/tasks/{task_id}/timer")
+def task_timer(task_id: int, body: TimerAction, db: Session = Depends(get_db),
+               current_user=Depends(get_current_user)):
+    access.require_role(current_user, SUPERADMIN, MEMBER)
+    task = access.get_assignment(db, current_user, task_id)
+    if tl.progress(db, task)["is_completed"]:
+        raise HTTPException(400, "This task is already completed")
+
+    def delta():
+        try:
+            return tl.duration(body.amount, body.unit or "hours")
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    now = datetime.utcnow()
+    act = body.action
+    if act == "start":
+        d = delta()
+        tl.start_timer(task, d)
+        detail = tl.describe_delta(d)
+    elif act == "pause":
+        if task.timer_status != "running":
+            raise HTTPException(400, "The timer is not running")
+        tl.freeze_timer(task, "paused")
+        detail = None
+    elif act == "resume":
+        if task.timer_status != "paused":
+            raise HTTPException(400, "The timer is not paused")
+        task.timeline_end = now + timedelta(seconds=task.timer_remaining_s or 0)
+        task.timer_status = "running"
+        task.timer_remaining_s = None
+        detail = None
+    elif act == "extend":
+        d = delta()
+        if task.timer_status == "running":
+            # Overdue tasks get the extra time from now, not from the old end
+            task.timeline_end = max(task.timeline_end or now, now) + d
+        elif task.timer_status == "paused":
+            task.timer_remaining_s = max(task.timer_remaining_s or 0, 0) + int(d.total_seconds())
+        else:
+            tl.start_timer(task, d)
+        detail = "+" + tl.describe_delta(d)
+    elif act == "set":
+        if not body.end_at:
+            raise HTTPException(400, "Please choose the new end date and time")
+        end = body.end_at
+        if end.tzinfo is not None:
+            end = end.astimezone(timezone.utc).replace(tzinfo=None)
+        if end <= now:
+            raise HTTPException(400, "The new end must be in the future")
+        if not task.timer_status:
+            task.timeline_start = now
+        task.timeline_end = end
+        task.timer_status = "running"
+        task.timer_remaining_s = None
+        detail = tl._iso(end)
+    else:
+        raise HTTPException(400, "Unknown timer action")
+
+    tl.log(db, task, "timer_" + act, current_user, detail)
+    db.commit()
+    return {"message": "Saved", "timer": tl.timer_info(task)}
+
+
+class CompleteBody(BaseModel):
+    note: Optional[str] = None
+
+
+@router.post("/tasks/{task_id}/complete")
+def complete_task(task_id: int, body: CompleteBody, db: Session = Depends(get_db),
+                  current_user=Depends(get_current_user)):
+    """The engineer says "I have completed". Every subtask must be done first."""
+    access.require_role(current_user, ENGINEER)
+    task = access.get_assignment(db, current_user, task_id)
+    if task.completion_status == tl.SUBMITTED:
+        raise HTTPException(400, "Already sent for review")
+    prog = tl.progress(db, task)
+    if prog["is_completed"]:
+        raise HTTPException(400, "This task is already completed")
+    if not prog["all_subtasks_done"]:
+        raise HTTPException(400, "Finish every subtask before marking the task completed")
+    if tl.running_subtask(db, task.id):
+        raise HTTPException(400, "End the running subtask first")
+
+    # Close the open shift, if any
+    open_exec = db.query(models.ProjectExecution).filter(
+        models.ProjectExecution.task_assignment_id == task.id,
+        models.ProjectExecution.end_time.is_(None)).first()
+    if open_exec:
+        open_exec.end_time = datetime.now()
+
+    task.completion_status = tl.SUBMITTED
+    task.completion_note = (body.note or "").strip()[:2000] or None
+    task.completed_at = datetime.utcnow()
+    tl.log(db, task, "completed", current_user, task.completion_note)
+    db.commit()
+    return {"message": "Sent to your member for review", "work_status": "submitted"}
+
+
+class CompletionReview(BaseModel):
+    decision: str                        # accept | rework
+    note: Optional[str] = None
+    subtask_ids: Optional[list] = None   # for rework: the subtasks to do again
+
+
+@router.post("/tasks/{task_id}/completion-review")
+def review_completion(task_id: int, body: CompletionReview, db: Session = Depends(get_db),
+                      current_user=Depends(get_current_user)):
+    access.require_role(current_user, SUPERADMIN, MEMBER)
+    task = access.get_assignment(db, current_user, task_id)
+    if task.completion_status != tl.SUBMITTED:
+        raise HTTPException(400, "The engineer has not marked this task completed")
+    note = (body.note or "").strip()[:2000] or None
+
+    if body.decision == "accept":
+        task.completion_status = tl.ACCEPTED
+        task.review_note = note
+        tl.freeze_timer(task, "done") if task.timer_status else None
+        tl.log(db, task, "accepted", current_user, note)
+        msg = "Task accepted"
+    elif body.decision == "rework":
+        if not note:
+            raise HTTPException(400, "Please say what must be done again")
+        assigned = set(tl.assigned_subtask_ids(db, task.id))
+        try:
+            chosen = {int(x) for x in (body.subtask_ids or [])}
+        except (TypeError, ValueError):
+            raise HTTPException(400, "Invalid subtask list")
+        chosen &= assigned
+        if not chosen:
+            raise HTTPException(400, "Please pick at least one subtask to do again")
+        task.completion_status = tl.REWORK
+        task.review_note = note
+        task.rework_since = datetime.now()          # same clock as subtask times
+        task.rework_subtask_ids = ",".join(str(i) for i in sorted(chosen))
+        names = {s.id: s.subtask_name for s in db.query(models.SubTask).filter(models.SubTask.id.in_(chosen)).all()}
+        tl.log(db, task, "rework", current_user,
+               note + " — " + ", ".join(names.get(i, str(i)) for i in sorted(chosen)))
+        msg = "Sent back for rework"
+    else:
+        raise HTTPException(400, "decision must be accept or rework")
+    db.commit()
+    return {"message": msg, "work_status": tl.work_status(db, task)}

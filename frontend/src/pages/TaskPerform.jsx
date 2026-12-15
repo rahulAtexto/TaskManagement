@@ -1110,6 +1110,7 @@ import React, { useState, useEffect } from "react";
 import axios from "axios";
 import { useParams, useNavigate } from "react-router-dom";
 import { sendLocation, useLocationPings } from "../utils/location";
+import { TimerBadge, CustomerDeadline, WorkStatusBadge } from "../components/TaskTimer";
 
 const BASE_URL = "/api";
 
@@ -1130,6 +1131,9 @@ const PerformTask = () => {
   const [isAccepted, setIsAccepted] = useState(false);
   const [acceptTime, setAcceptTime] = useState(null);
   const [isCompleted, setIsCompleted] = useState(false);
+  // Deadline, timer, completion state and which subtasks count as done (from the server)
+  const [overview, setOverview] = useState(null);
+  const [doneNote, setDoneNote] = useState("");
 
   const token = localStorage.getItem("token");
   const headers = { Authorization: `Bearer ${token}` };
@@ -1142,6 +1146,7 @@ const PerformTask = () => {
     const interval = setInterval(() => {
       fetchStatus();
       fetchLogs();
+      fetchOverview();
     }, 5000);
     return () => clearInterval(interval);
   }, [taskId]);
@@ -1166,6 +1171,16 @@ const PerformTask = () => {
     }
   };
 
+  const fetchOverview = async () => {
+    try {
+      const res = await axios.get(`${BASE_URL}/tasks/${taskId}/overview`, { headers });
+      setOverview(res.data);
+      setIsCompleted(res.data.work_status === "completed");
+    } catch (err) {
+      console.error("Overview fetch failed", err);
+    }
+  };
+
   const fetchSubtasks = async () => {
     try {
       const res = await axios.get(`${BASE_URL}/tasks/${taskId}/subtasks`, { headers });
@@ -1182,7 +1197,7 @@ const PerformTask = () => {
       setCompletedLogs(logs);
 
       const inProgress = logs.find(log => !log.end_time);
-      setActiveSubtask(inProgress?.subtask_name || null);
+      setActiveSubtask(inProgress ? (inProgress.subtask_id ?? inProgress.subtask_name) : null);
     } catch (err) {
       console.error("Error fetching logs:", err);
     }
@@ -1191,7 +1206,7 @@ const PerformTask = () => {
   useEffect(() => {
     const init = async () => {
       setLoading(true);
-      await Promise.all([fetchTaskBasic(), fetchSubtasks(), fetchLogs(), fetchStatus()]);
+      await Promise.all([fetchTaskBasic(), fetchSubtasks(), fetchLogs(), fetchStatus(), fetchOverview()]);
       setLoading(false);
     };
     init();
@@ -1203,11 +1218,31 @@ const PerformTask = () => {
     }
   }, [isCompleted, navigate, taskId]);
 
-  const uncompletedSubtasks = allSubtasks.filter(
-    st => !completedLogs.some(log => log.subtask_name === st.subtask_name && log.end_time)
-  );
+  // The server knows which subtasks count as done (rework subtasks must be done again)
+  const doneIds = new Set((overview?.subtasks || []).filter(s => s.done).map(s => s.id));
+  const uncompletedSubtasks = overview
+    ? allSubtasks.filter(st => !doneIds.has(st.id))
+    : allSubtasks.filter(st => !completedLogs.some(log => log.subtask_name === st.subtask_name && log.end_time));
+  const reworkIds = new Set((overview?.subtasks || []).filter(s => s.rework).map(s => s.id));
 
   const allSubtasksCompleted = allSubtasks.length > 0 && uncompletedSubtasks.length === 0;
+  const workStatus = overview?.work_status;
+  const waitingForReview = workStatus === "submitted";
+  const activeObj = allSubtasks.find(s => s.id === activeSubtask || s.subtask_name === activeSubtask);
+
+  const handleComplete = async () => {
+    if (!window.confirm("Send this task to your member as completed?")) return;
+    setActionLoading(true);
+    try {
+      await axios.post(`${BASE_URL}/tasks/${taskId}/complete`, { note: doneNote }, { headers });
+      sendLocation(taskId, "task_end");
+      setDoneNote("");
+      await Promise.all([fetchStatus(), fetchLogs(), fetchOverview()]);
+    } catch (err) {
+      alert(err.response?.data?.detail || "Failed to mark the task completed");
+    }
+    setActionLoading(false);
+  };
 
   // ================= ACTIONS =================
   const handleAcceptTask = async () => {
@@ -1234,12 +1269,12 @@ const PerformTask = () => {
     try {
       await axios.post(
         `${BASE_URL}/tasks/${taskId}/subtask/start`,
-        { subtask_name: selectedObj.subtask_name },
+        { subtask_id: selectedObj.id, subtask_name: selectedObj.subtask_name },
         { headers }
       );
       sendLocation(taskId, "subtask_start");
       await fetchLogs();
-      setActiveSubtask(selectedObj.subtask_name);
+      setActiveSubtask(selectedObj.id);
       setSelectedSubtask(null);
     } catch (err) {
       alert(err.response?.data?.detail || "Failed to start subtask");
@@ -1250,7 +1285,6 @@ const PerformTask = () => {
   const endSubtask = async () => {
     if (!activeSubtask || !remarks.trim()) return alert("Enter remarks");
 
-    const activeObj = allSubtasks.find(s => s.subtask_name === activeSubtask);
     if (!activeObj) return alert("Subtask mapping failed");
 
     setActionLoading(true);
@@ -1261,7 +1295,7 @@ const PerformTask = () => {
         { headers }
       );
       sendLocation(taskId, "subtask_end");
-      await fetchLogs();
+      await Promise.all([fetchLogs(), fetchOverview()]);
       setActiveSubtask(null);
       setRemarks("");
       setSelectedSubtask(null);
@@ -1307,6 +1341,13 @@ const PerformTask = () => {
                 #{taskBasic?.project_id || taskId}
               </h1>
               <p className="text-gray-500 mt-1">Engineer: {taskBasic?.engineer_name || "—"}</p>
+              {overview && (
+                <div className="flex flex-wrap items-center gap-3 mt-3">
+                  <WorkStatusBadge status={workStatus} />
+                  <TimerBadge timer={overview.timer} />
+                  <CustomerDeadline date={overview.customer_deadline} />
+                </div>
+              )}
             </div>
 
             {/* Compact Accept Button - No Emoji */}
@@ -1349,8 +1390,50 @@ const PerformTask = () => {
           </div>
         </div>
 
+        {/* Sent back by the member */}
+        {workStatus === "rework" && (
+          <div className="bg-orange-50 border border-orange-200 text-orange-800 rounded-2xl p-5">
+            <p className="font-semibold">Your member sent this task back for rework</p>
+            {overview?.review_note && <p className="text-sm mt-1"><span>Reason:</span> {overview.review_note}</p>}
+            <p className="text-sm mt-1">
+              <span>Do these again:</span> {(overview?.subtasks || []).filter(s => s.rework).map(s => s.name).join(", ")}
+            </p>
+            {!isStarted && <p className="text-sm mt-1">Ask your member to start a new shift.</p>}
+          </div>
+        )}
+
+        {/* Waiting for the member */}
+        {waitingForReview && (
+          <div className="bg-purple-50 border border-purple-200 text-purple-800 rounded-2xl p-5">
+            <p className="font-semibold">Sent for review. Waiting for your member.</p>
+            <p className="text-sm mt-1">Your member will accept the work or send it back with what to do again.</p>
+          </div>
+        )}
+
+        {/* I have completed */}
+        {allSubtasksCompleted && !activeSubtask && overview && !waitingForReview && workStatus !== "completed" && (
+          <div className="bg-white rounded-2xl shadow-sm border border-emerald-200 p-6 space-y-3">
+            <h2 className="text-xl font-semibold text-gray-900">All subtasks are done</h2>
+            <p className="text-sm text-gray-500">Tell your member the work is finished. They will check it.</p>
+            <textarea
+              rows={2}
+              value={doneNote}
+              onChange={(e) => setDoneNote(e.target.value)}
+              placeholder="Note for your member (optional)"
+              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500"
+            />
+            <button
+              onClick={handleComplete}
+              disabled={actionLoading}
+              className="px-8 py-3 bg-emerald-600 hover:bg-emerald-700 disabled:bg-gray-400 text-white font-semibold rounded-xl text-sm transition"
+            >
+              {actionLoading ? "Sending..." : "✅ I have completed"}
+            </button>
+          </div>
+        )}
+
         {/* Subtask Perform Area */}
-        {isAccepted && !allSubtasksCompleted && (
+        {isAccepted && !allSubtasksCompleted && !waitingForReview && (
           <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
             <h2 className="text-xl font-semibold mb-5">Perform Subtask</h2>
 
@@ -1367,15 +1450,15 @@ const PerformTask = () => {
                   <tr className="hover:bg-gray-50">
                     <td className="px-6 py-5">
                       <select
-                        value={selectedSubtask || ""}
+                        value={selectedSubtask || (activeObj ? activeObj.id : "")}
                         onChange={(e) => setSelectedSubtask(e.target.value)}
                         disabled={!!activeSubtask}
                         className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
                       >
                         <option value="">— Select Subtask —</option>
-                        {uncompletedSubtasks.map((st) => (
+                        {(activeObj && !uncompletedSubtasks.includes(activeObj) ? [activeObj, ...uncompletedSubtasks] : uncompletedSubtasks).map((st) => (
                           <option key={st.id} value={st.id}>
-                            {st.subtask_name}
+                            {`${reworkIds.has(st.id) ? "🔁 " : ""}${st.subtask_name}${st.test_type ? ` (${st.test_type})` : ""}`}
                           </option>
                         ))}
                       </select>
