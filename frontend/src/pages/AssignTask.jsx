@@ -784,8 +784,8 @@ const openFile = (fullPath) => {
   // remove starting slash if exists
   const cleanedPath = fullPath.replace(/^\/+/, "");
 
-  // hosted domain url
-  const fileUrl = `https://trackmanagement.texto-qa.in/${cleanedPath}`;
+  // same website the page is on (works on any domain and on localhost)
+  const fileUrl = `${window.location.origin}/${cleanedPath}`;
 
   window.open(fileUrl, "_blank");
 };

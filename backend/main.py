@@ -35,12 +35,13 @@ print(f" Documents folder mounted from: {UPLOAD_DIR}")
 app.mount("/Documents", StaticFiles(directory=UPLOAD_DIR), name="documents")
 app.add_middleware(
     CORSMiddleware,
+    # Websites allowed to call the API. Set SITE_DOMAINS in backend/.env
+    # (comma separated) when the domain changes; no code change needed.
     allow_origins=[
-    "http://trackmanagement.texto-qa.in",
-    "https://trackmanagement.texto-qa.in",
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-],
+        f"{scheme}://{d.strip()}"
+        for d in os.getenv("SITE_DOMAINS", "tionixone.com,www.tionixone.com").split(",") if d.strip()
+        for scheme in ("https", "http")
+    ] + ["http://localhost:3000", "http://127.0.0.1:3000"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
