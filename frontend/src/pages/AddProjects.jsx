@@ -1439,6 +1439,9 @@ navigate(isAdmin ? "/project-inbox" : "/project-list");
                 <option value="hand">By Hand</option>
                 <option value="courier">Courier</option>
               </select>
+              <p className="text-xs text-gray-500 mt-1">
+                How will we get your device? By Hand: our engineer collects it from you. Courier: you send it to us by courier.
+              </p>
             </div>
           </div>
 

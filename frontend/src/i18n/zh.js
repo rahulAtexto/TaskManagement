@@ -226,6 +226,7 @@ const zh = {
   "View resume": "查看简历",
   "No resume": "无简历",
   "Could not open the resume": "无法打开简历",
+  "How will we get your device? By Hand: our engineer collects it from you. Courier: you send it to us by courier.": "我们如何取得您的设备？当面交付：由我们的工程师向您当面领取。快递：由您快递给我们。",
   // ---- deadlines, timer and completion ----
   "{d}d {h}h {m}m": "{d}天 {h}小时 {m}分",
   "{h}h {m}m": "{h}小时 {m}分",
