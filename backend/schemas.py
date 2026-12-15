@@ -465,7 +465,8 @@ class StartDay(BaseModel):
     task_id: int
 
 class StartSubtask(BaseModel):
-    subtask_name: str
+    subtask_name: Optional[str] = None
+    subtask_id: Optional[int] = None
 
     model_config = ConfigDict(extra='ignore')   # ← This fixes 422 if extra fields are sent
 

@@ -1088,10 +1088,11 @@ function ProjectAdd() {
       errors.other_description = "Other description is required";
     }
 
-    if (form.start_date && form.deadline) {
-      if (new Date(form.deadline) <= new Date(form.start_date))
-        errors.deadline = "Deadline must be after start date";
-    }
+    if (!form.project_date) errors.project_date = "Project date is required";
+    if (!form.start_date) errors.start_date = "Start date is required";
+    if (!form.deadline) errors.deadline = "Deadline is required";
+    else if (form.start_date && new Date(form.deadline) <= new Date(form.start_date))
+      errors.deadline = "Deadline must be after start date";
 
     setFieldErrors(errors);
     return Object.keys(errors).length === 0;
@@ -1180,7 +1181,19 @@ function ProjectAdd() {
 
   useEffect(() => setIsValid(validateForm()), [form]);
 
+  // Fields that must be filled in (they get a red * and an error right under them)
+  const REQUIRED = new Set([
+    "project_id", "project_type", "other_description", "project_date", "start_date",
+    "deadline", "country", "contact_person", "phone", "address",
+  ]);
+  const Star = () => <span className="text-red-500">*</span>;
+  // Show the error as soon as the field was touched (typed in or left), or after Submit
   const showError = (key) => (touched[key] || submitted) && fieldErrors[key];
+  const touch = (key) => setTouched((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
+  const ErrorText = ({ k }) =>
+    showError(k) ? <p className="text-red-500 text-xs mt-1" data-field-error="true">{fieldErrors[k]}</p> : null;
+  const borderFor = (key) =>
+    showError(key) ? "border-red-500 focus:ring-red-500" : "border-gray-300 focus:ring-blue-500";
 
   const handleFileChange = (e) => {
     const selectedFiles = Array.from(e.target.files);
@@ -1205,6 +1218,11 @@ function ProjectAdd() {
     setSubmitted(true);
     if (!validateForm()) {
       showPopup("Please fix the highlighted errors", { type: "error" });
+      // Bring the first error into view
+      setTimeout(() => {
+        const first = document.querySelector('[data-field-error="true"]');
+        if (first) first.parentElement.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 50);
       return;
     }
 
@@ -1259,7 +1277,7 @@ navigate("/project-list");   // or wherever you want
     return (
       <div className="space-y-1">
         <label className="text-sm font-medium text-gray-600">
-          {label} {key !== "service" && <span className="text-red-500">*</span>}
+          {label} {REQUIRED.has(key) && <Star />}
         </label>
         <input
           type={type}
@@ -1269,8 +1287,9 @@ navigate("/project-list");   // or wherever you want
             let val = e.target.value;
             if (key === "phone") val = val.replace(/[^+\d]/g, "").slice(0, 15);
             setForm({ ...form, [key]: val });
+            touch(key);
           }}
-          onBlur={() => !disabled && setTouched({ ...touched, [key]: true })}
+          onBlur={() => !disabled && touch(key)}
           className={`w-full px-3 py-2 rounded-lg border bg-gray-50 focus:ring-2
             ${err ? "border-red-500 focus:ring-red-500" : "border-gray-300 focus:ring-blue-500"}
             ${disabled ? "bg-gray-100 cursor-not-allowed" : ""}`}
@@ -1281,7 +1300,7 @@ navigate("/project-list");   // or wherever you want
       Add phone number with country code
     </p>
   )}
-        {err && <p className="text-red-500 text-xs">{err}</p>}
+        {err && <p className="text-red-500 text-xs mt-1" data-field-error="true">{err}</p>}
       </div>
     );
   };
@@ -1291,6 +1310,7 @@ navigate("/project-list");   // or wherever you want
       <div className="max-w-5xl mx-auto space-y-6">
         <div className="bg-gradient-to-r from-blue-600 to-blue-400 text-white rounded-2xl p-6 shadow">
           <h2 className="text-2xl font-semibold">Create New Project</h2>
+          <p className="text-sm text-blue-50 mt-1">Fields marked with * are required.</p>
         </div>
 
         <div className="bg-white rounded-2xl shadow p-6 space-y-6">
@@ -1300,36 +1320,37 @@ navigate("/project-list");   // or wherever you want
 
             <div>
               <label className="text-sm font-medium text-gray-600">
-                Project Type <span className="text-red-500">*</span>
+                Project Type <Star />
               </label>
               <select
                 value={form.project_type}
-                onChange={(e) => setForm({ ...form, project_type: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg border bg-gray-50 focus:ring-2 focus:ring-blue-500"
+                onChange={(e) => { setForm({ ...form, project_type: e.target.value }); touch("project_type"); }}
+                onBlur={() => touch("project_type")}
+                className={`w-full px-3 py-2 rounded-lg border bg-gray-50 focus:ring-2 ${borderFor("project_type")}`}
                 disabled={loading}
               >
                 <option value="test">Field Test</option>
                 <option value="retest">Retest</option>
                 <option value="other">Other</option>
               </select>
+              <ErrorText k="project_type" />
             </div>
 
             {form.project_type === "other" && (
               <div className="md:col-span-2">
                 <label className="text-sm font-medium text-gray-600">
-                  Other Description <span className="text-red-500">*</span>
+                  Other Description <Star />
                 </label>
                 <textarea
                   value={form.other_description}
-                  onChange={(e) => setForm({ ...form, other_description: e.target.value })}
+                  onChange={(e) => { setForm({ ...form, other_description: e.target.value }); touch("other_description"); }}
+                  onBlur={() => touch("other_description")}
                   placeholder="Please describe the nature of this project..."
-                  className="w-full px-3 py-3 rounded-lg border bg-gray-50 focus:ring-2 focus:ring-blue-500"
+                  className={`w-full px-3 py-3 rounded-lg border bg-gray-50 focus:ring-2 ${borderFor("other_description")}`}
                   rows={4}
                   disabled={loading}
                 />
-                {showError("other_description") && (
-                  <p className="text-red-500 text-xs mt-1">{fieldErrors.other_description}</p>
-                )}
+                <ErrorText k="other_description" />
               </div>
             )}
 
@@ -1339,13 +1360,18 @@ navigate("/project-list");   // or wherever you want
             {renderInput("Total Days Assigned", "total_days_assigned", "number")}
 
             <div>
-              <label className="text-sm font-medium text-gray-600">Country <span className="text-red-500">*</span></label>
-              <CountrySelect
-                onChange={(country) => setForm({ ...form, country, city: null })}
-                placeHolder="Select Country"
-                disabled={loading}
-              />
-              {showError("country") && <p className="text-red-500 text-xs">{fieldErrors.country}</p>}
+              <label className="text-sm font-medium text-gray-600">Country <Star /></label>
+              <div
+                className={showError("country") ? "rounded-lg ring-1 ring-red-500" : ""}
+                onBlur={() => touch("country")}
+              >
+                <CountrySelect
+                  onChange={(country) => { setForm({ ...form, country, city: null }); touch("country"); }}
+                  placeHolder="Select Country"
+                  disabled={loading}
+                />
+              </div>
+              <ErrorText k="country" />
             </div>
 
             <div className="space-y-1">
@@ -1381,16 +1407,17 @@ navigate("/project-list");   // or wherever you want
 
           <div className="md:col-span-2">
             <label className="text-sm font-medium text-gray-600">
-              Address <span className="text-red-500">*</span>
+              Address <Star />
             </label>
             <textarea
               value={form.address}
-              onChange={(e) => setForm({ ...form, address: e.target.value })}
-              className="w-full px-3 py-2 rounded-lg border bg-gray-50"
+              onChange={(e) => { setForm({ ...form, address: e.target.value }); touch("address"); }}
+              onBlur={() => touch("address")}
+              className={`w-full px-3 py-2 rounded-lg border bg-gray-50 focus:ring-2 ${borderFor("address")}`}
               rows={3}
               disabled={loading}
             />
-            {showError("address") && <p className="text-red-500 text-xs">{fieldErrors.address}</p>}
+            <ErrorText k="address" />
           </div>
 
           {/* Description Editor - Guaranteed to exist */}
@@ -1436,9 +1463,9 @@ navigate("/project-list");   // or wherever you want
           <div className="bg-white rounded-2xl shadow p-4 flex justify-end">
             <button
               onClick={submit}
-              disabled={loading || !isValid}
+              disabled={loading}
               className={`px-8 py-2.5 rounded-lg text-white transition
-                ${loading || !isValid ? "bg-blue-400 cursor-not-allowed" : "bg-blue-600 hover:bg-blue-700"}`}
+                ${loading ? "bg-blue-400 cursor-not-allowed" : isValid ? "bg-blue-600 hover:bg-blue-700" : "bg-blue-400 hover:bg-blue-500"}`}
             >
               {loading ? "Creating Project..." : "Create Project"}
             </button>

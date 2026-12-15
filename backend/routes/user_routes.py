@@ -22,6 +22,7 @@ import json
 import models
 import schemas
 import access
+import task_logic as tl
 from access import role_of, SUPERADMIN, MEMBER, ENGINEER, CLIENT
 from database import SessionLocal
 import os
@@ -922,6 +923,9 @@ async def assign_task(
     subtasks: str = Form("[]"),                    # JSON string
     additional_notes: Optional[str] = Form(None),  # JSON string from EditorJS
     additional_attachments: List[UploadFile] = File(default=[]),
+    subtask_ids: Optional[str] = Form(None),        # JSON list of subtask ids
+    timer_amount: Optional[float] = Form(None),     # member's time limit, e.g. 8 ...
+    timer_unit: str = Form("hours"),                # ... hours or days
     db: Session = Depends(get_db),
     current_user = Depends(require_permission("task_assign"))
 ):
@@ -987,13 +991,33 @@ async def assign_task(
             member_id=member_id,
             stage="collection",
         )
+        timer_delta = None
+        if timer_amount:
+            try:
+                timer_delta = tl.duration(timer_amount, timer_unit)
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e))
+            tl.start_timer(assignment, timer_delta)
 
         db.add(assignment)
         db.commit()
         db.refresh(assignment)
+        if timer_delta is not None:
+            tl.log(db, assignment, "timer_start", current_user, tl.describe_delta(timer_delta))
+            db.commit()
 
-        # Link Subtasks
-        if subtasks_list:
+        # Link Subtasks (by id when the page sends ids, so same-named subtasks stay distinct)
+        if subtask_ids:
+            try:
+                id_list = [int(x) for x in json.loads(subtask_ids)]
+            except Exception:
+                raise HTTPException(status_code=400, detail="Invalid subtask list")
+            for sid in dict.fromkeys(id_list):
+                if db.query(models.SubTask).filter(models.SubTask.id == sid).first():
+                    db.execute(models.task_assignment_subtasks.insert().values(
+                        assignment_id=assignment.id, subtask_id=sid))
+            db.commit()
+        elif subtasks_list:
             for sub_name in subtasks_list:
                 subtask = db.query(models.SubTask).filter(
                     models.SubTask.subtask_name == sub_name
@@ -1816,24 +1840,10 @@ def get_assigned_tasks(
     result = []
 
     for a in assignments:
-        # Get all linked subtasks for this assignment
-        subtask_links = db.query(models.task_assignment_subtasks).filter(
-            models.task_assignment_subtasks.c.assignment_id == a.id
-        ).all()
-
-        total_subtasks = len(subtask_links)
-
-        # Get all completed subtask executions (across all shifts)
-        completed_subtasks = db.query(models.ProjectSubtaskExecution).join(
-            models.ProjectExecution,
-            models.ProjectSubtaskExecution.execution_id == models.ProjectExecution.execution_id
-        ).filter(
-            models.ProjectExecution.task_assignment_id == a.id,
-            models.ProjectSubtaskExecution.subtask_end_time.isnot(None)
-        ).count()
-
-        # A task is fully completed only if ALL subtasks are done
-        is_fully_completed = (total_subtasks > 0 and completed_subtasks >= total_subtasks)
+        prog = tl.progress(db, a)
+        total_subtasks = prog["total_subtasks"]
+        completed_subtasks = prog["completed_subtasks"]
+        is_fully_completed = prog["is_completed"]
 
         # Get latest execution (for shift status)
         latest_execution = (
@@ -1862,7 +1872,11 @@ def get_assigned_tasks(
             # Optional: helpful for frontend
             "total_subtasks": total_subtasks,
             "completed_subtasks": completed_subtasks,
-            "has_active_shift": latest_execution is not None and latest_execution.end_time is None
+            "has_active_shift": latest_execution is not None and latest_execution.end_time is None,
+            "work_status": tl.work_status(db, a, prog),
+            "completion_status": a.completion_status,
+            "customer_deadline": tl.customer_deadline(db, a.project_id),
+            "timer": tl.timer_info(a),
         })
 
     return result
@@ -1963,21 +1977,10 @@ def get_my_tasks(db: Session = Depends(get_db), current_user = Depends(get_curre
 
     result = []
     for task in tasks:
-        # Count total subtasks for this task
-        total_subtasks = db.query(models.task_assignment_subtasks).filter(
-            models.task_assignment_subtasks.c.assignment_id == task.id
-        ).count()
-
-        # Count globally completed subtasks (across ALL shifts)
-        completed_subtasks = db.query(models.ProjectSubtaskExecution).join(
-            models.ProjectExecution,
-            models.ProjectSubtaskExecution.execution_id == models.ProjectExecution.execution_id
-        ).filter(
-            models.ProjectExecution.task_assignment_id == task.id,
-            models.ProjectSubtaskExecution.subtask_end_time.isnot(None)
-        ).count()
-
-        is_fully_completed = (total_subtasks > 0 and completed_subtasks >= total_subtasks)
+        prog = tl.progress(db, task)
+        total_subtasks = prog["total_subtasks"]
+        completed_subtasks = prog["completed_subtasks"]
+        is_fully_completed = prog["is_completed"]
 
         # Latest execution for in-progress check
         latest = db.query(models.ProjectExecution)\
@@ -1991,7 +1994,14 @@ def get_my_tasks(db: Session = Depends(get_db), current_user = Depends(get_curre
             "engineer_name": task.engineer_name,
             "test_rate": task.test_rate,
             "return_mode": task.return_mode,
-            "deadline": getattr(task, "deadline", None),
+            "deadline": tl.customer_deadline(db, task.project_id),   # the customer's deadline
+            "customer_deadline": tl.customer_deadline(db, task.project_id),
+            "timer": tl.timer_info(task),
+            "work_status": tl.work_status(db, task, prog),
+            "completion_status": task.completion_status,
+            "review_note": task.review_note,
+            "total_subtasks": total_subtasks,
+            "completed_subtasks": completed_subtasks,
             "stage": access.stage_of(task),
             "timeline_start": task.timeline_start,
             "timeline_end": task.timeline_end,
@@ -2465,23 +2475,16 @@ def start_project(task_id: int, db: Session = Depends(get_db), current_user = De
     if access.stage_of(task) != "approved":
         raise HTTPException(400, "Device collection proof must be approved before the task can start.")
 
-    # 🔥 CHECK IF PROJECT ALREADY COMPLETED
-    total = db.query(models.task_assignment_subtasks).filter_by(
-        assignment_id=task_id
-    ).count()
-
-    completed = db.query(models.ProjectSubtaskExecution).join(
-        models.ProjectExecution,
-        models.ProjectSubtaskExecution.execution_id == models.ProjectExecution.execution_id
-    ).filter(
-        models.ProjectExecution.task_assignment_id == task_id,
-        models.ProjectSubtaskExecution.subtask_end_time.isnot(None)
-    ).count()
-
-    if total > 0 and completed >= total:
+    # 🔥 CHECK IF PROJECT ALREADY COMPLETED (or waiting for the member's review)
+    prog = tl.progress(db, task)
+    if prog["is_completed"]:
         raise HTTPException(400, "❌ Project already completed. Cannot restart.")
+    if task.completion_status == tl.SUBMITTED:
+        raise HTTPException(400, "The engineer has sent this task for review. Accept it or send it back first.")
+    if prog["all_subtasks_done"]:
+        raise HTTPException(400, "All subtasks are done. Waiting for the engineer to press 'I have completed'.")
 
-    # 🔥 PREVENT MULTIPLE ACTIVE EXECUTIONS
+# 🔥 PREVENT MULTIPLE ACTIVE EXECUTIONS
     active = db.query(models.ProjectExecution).filter(
         models.ProjectExecution.task_assignment_id == task_id,
         models.ProjectExecution.end_time.is_(None)
@@ -2551,25 +2554,23 @@ def start_subtask(
     if not execution.accept_time:
         raise HTTPException(400, "Please accept the task first")
 
-    # 🔹 Get subtask
-    subtask = db.query(models.SubTask).filter(
-        models.SubTask.subtask_name == action.subtask_name
-    ).first()
+    # 🔹 Get subtask: only one of THIS task's subtasks (by id, or by name)
+    assigned = tl.assigned_subtask_ids(db, task_id)
+    q = db.query(models.SubTask).filter(models.SubTask.id.in_(assigned or [0]))
+    if action.subtask_id:
+        q = q.filter(models.SubTask.id == action.subtask_id)
+    else:
+        q = q.filter(models.SubTask.subtask_name == action.subtask_name)
+    subtask = q.order_by(models.SubTask.id).first()
 
     if not subtask:
         raise HTTPException(404, "Subtask not found")
 
-    # 🔥 1. CHECK IF ALREADY COMPLETED (GLOBAL)
-    completed = db.query(models.ProjectSubtaskExecution).join(
-        models.ProjectExecution,
-        models.ProjectSubtaskExecution.execution_id == models.ProjectExecution.execution_id
-    ).filter(
-        models.ProjectExecution.task_assignment_id == task_id,
-        models.ProjectSubtaskExecution.subtask_id == subtask.id,
-        models.ProjectSubtaskExecution.subtask_end_time.isnot(None)
-    ).first()
-
-    if completed:
+    # 🔥 1. CHECK IF ALREADY COMPLETED (subtasks sent back for rework can be done again)
+    task_row = db.query(models.TaskAssignment).filter(models.TaskAssignment.id == task_id).first()
+    if task_row.completion_status == tl.SUBMITTED:
+        raise HTTPException(400, "This task is waiting for review")
+    if subtask.id in tl.done_subtask_ids(db, task_row):
         raise HTTPException(400, "Subtask already completed")
 
     # 🔥 2. CHECK IF INCOMPLETE FROM OLD EXECUTION (RESUME)
@@ -2662,22 +2663,13 @@ def end_subtask(
     db.commit()
     db.refresh(subtask_exec)
 
-    # 🔥 4. CHECK PROJECT COMPLETION
-    total = db.query(models.task_assignment_subtasks).filter_by(
-        assignment_id=task_id
-    ).count()
-
-    completed = db.query(models.ProjectSubtaskExecution).join(
-        models.ProjectExecution,
-        models.ProjectSubtaskExecution.execution_id == models.ProjectExecution.execution_id
-    ).filter(
-        models.ProjectExecution.task_assignment_id == task_id,
-        models.ProjectSubtaskExecution.subtask_end_time.isnot(None)
-    ).count()
+    # 🔥 4. ALL SUBTASKS DONE? (the engineer then presses "I have completed")
+    prog = tl.progress(db, db.query(models.TaskAssignment).filter(models.TaskAssignment.id == task_id).first())
 
     return {
         "message": "✅ Subtask ended",
-        "is_project_completed": total > 0 and completed >= total
+        "is_project_completed": prog["is_completed"],
+        "all_subtasks_done": prog["all_subtasks_done"],
     }
 @router.post("/tasks/{task_id}/end")
 def end_project(task_id: int, db: Session = Depends(get_db), current_user = Depends(get_current_user)):
@@ -2694,22 +2686,11 @@ def end_project(task_id: int, db: Session = Depends(get_db), current_user = Depe
     # 🔥 END CURRENT SHIFT
     execution.end_time = datetime.now()
 
-    # 🔥 CHECK GLOBAL COMPLETION
-    total = db.query(models.task_assignment_subtasks).filter_by(
-        assignment_id=task_id
-    ).count()
-
-    completed = db.query(models.ProjectSubtaskExecution).join(
-        models.ProjectExecution,
-        models.ProjectSubtaskExecution.execution_id == models.ProjectExecution.execution_id
-    ).filter(
-        models.ProjectExecution.task_assignment_id == task_id,
-        models.ProjectSubtaskExecution.subtask_end_time.isnot(None)
-    ).count()
-
+    # 🔥 CHECK COMPLETION
+    prog = tl.progress(db, db.query(models.TaskAssignment).filter(models.TaskAssignment.id == task_id).first())
     db.commit()
 
-    if total > 0 and completed >= total:
+    if prog["is_completed"]:
         return {
             "message": "✅ Project fully completed",
             "is_completed": True
@@ -2719,6 +2700,7 @@ def end_project(task_id: int, db: Session = Depends(get_db), current_user = Depe
         "message": "Shift ended → You can restart later",
         "is_completed": False
     }
+
 
 # @router.get("/tasks/{task_id}/subtask-logs")
 # def get_logs(task_id: int, db: Session = Depends(get_db)):
@@ -2772,6 +2754,7 @@ def get_logs(task_id: int, db: Session = Depends(get_db), current_user = Depends
 
         return [
             {
+                "subtask_id": log.subtask_id,
                 "subtask_name": subtask_name,
                 "category": category,
                 "test_type": test_type,
@@ -2968,13 +2951,10 @@ def get_task_manage_list(
             })
             continue
 
-        # Get all subtask execution records
-        sub_execs = db.query(models.ProjectSubtaskExecution).filter(
-            models.ProjectSubtaskExecution.subtask_id.in_(subtask_ids)
-        ).all()
-
-        total_subtasks = len(subtask_ids)
-        completed_subtasks = sum(1 for e in sub_execs if e.subtask_end_time is not None)
+        # Progress of THIS task only (older code counted other tasks' subtasks too)
+        prog = tl.progress(db, task)
+        total_subtasks = prog["total_subtasks"]
+        completed_subtasks = prog["completed_subtasks"]
 
         # Main execution record
         execution = db.query(models.ProjectExecution).filter(
@@ -2991,8 +2971,12 @@ def get_task_manage_list(
             "assigned_at": getattr(task, "assigned_at", None),
         }
 
-        # Logic: Completed only if ALL subtasks are completed
-        if total_subtasks > 0 and completed_subtasks >= total_subtasks:
+        task_data["work_status"] = tl.work_status(db, task, prog)
+        task_data["timer"] = tl.timer_info(task)
+        task_data["customer_deadline"] = tl.customer_deadline(db, task.project_id)
+
+        # Completed only when the member accepted it (older tasks: all subtasks done)
+        if prog["is_completed"]:
             completed.append(task_data)
         elif completed_subtasks > 0 or (execution and execution.start_time):
             in_progress.append(task_data)

@@ -4,12 +4,7 @@ import { useT, useI18n } from "../i18n";
 import { authHeaders, errorText } from "../utils/auth";
 import AuthImage from "../components/AuthImage";
 
-const toLocalInput = (d) => {
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-};
-
-/** Member: check device-collection proof, then approve with a timeline or reject. */
+/** Member: check device-collection proof, then approve or reject. (The time limit is set with the timer.) */
 export default function ProofReview() {
   const t = useT();
   const { lang } = useI18n();
@@ -33,10 +28,7 @@ export default function ProofReview() {
   useEffect(() => { load(); }, []);
 
   const fOf = (id) => {
-    if (form[id]) return form[id];
-    const start = new Date();
-    const end = new Date(Date.now() + 7 * 86400000);
-    return { start: toLocalInput(start), end: toLocalInput(end), note: "" };
+    return form[id] || { note: "" };
   };
   const setFo = (id, k, v) => setForm((p) => ({ ...p, [id]: { ...fOf(id), [k]: v } }));
 
@@ -44,10 +36,6 @@ export default function ProofReview() {
     setMsg(""); setError("");
     const fo = fOf(p.id);
     const body = { decision, note: fo.note };
-    if (decision === "approve" && p.kind === "collection") {
-      body.timeline_start = fo.start;
-      body.timeline_end = fo.end;
-    }
     try {
       await axios.post(`/api/proofs/${p.id}/review`, body, authHeaders());
       setMsg(decision === "approve" ? t("Proof approved. You can now start the task.") : t("Proof rejected. The engineer will submit again."));
@@ -63,7 +51,7 @@ export default function ProofReview() {
     <div className="max-w-5xl mx-auto space-y-5">
       <div>
         <h1 className="text-2xl font-semibold text-gray-900">{t("Device proof check")}</h1>
-        <p className="text-sm text-gray-500">{t("Check what the engineer collected. Approve and set the timeline, or reject with a reason.")}</p>
+        <p className="text-sm text-gray-500">{t("Check what the engineer collected. Approve it, or reject with a reason.")}</p>
       </div>
 
       {msg && <div className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-4 py-2">{msg}</div>}
@@ -110,17 +98,7 @@ export default function ProofReview() {
             <div><span className="text-gray-500">{t("Signed by")}:</span> <b>{p.signer_name}</b></div>
           </div>
 
-          <div className="border-t pt-4 grid md:grid-cols-[1fr_1fr_1.4fr_auto] gap-3 items-end">
-            {p.kind === "collection" ? (
-              <>
-                <label className="block text-xs text-gray-600">{t("Timeline start")}
-                  <input type="datetime-local" className={input} value={fOf(p.id).start} onChange={(e) => setFo(p.id, "start", e.target.value)} />
-                </label>
-                <label className="block text-xs text-gray-600">{t("Timeline end")}
-                  <input type="datetime-local" className={input} value={fOf(p.id).end} onChange={(e) => setFo(p.id, "end", e.target.value)} />
-                </label>
-              </>
-            ) : (<><div /><div /></>)}
+          <div className="border-t pt-4 grid md:grid-cols-[1fr_auto] gap-3 items-end">
             <label className="block text-xs text-gray-600">{t("Note (needed to reject)")}
               <input className={input} value={fOf(p.id).note} onChange={(e) => setFo(p.id, "note", e.target.value)} />
             </label>

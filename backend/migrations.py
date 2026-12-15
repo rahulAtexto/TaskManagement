@@ -40,6 +40,15 @@ NEW_COLUMNS = {
         "timeline_start": "TIMESTAMP",
         "timeline_end": "TIMESTAMP",
         "created_at": "TIMESTAMP",
+        "timer_status": "VARCHAR(20)",
+        "timer_remaining_s": "INTEGER",
+        "completion_status": "VARCHAR(20)",
+        "completion_note": "TEXT",
+        "completed_at": "TIMESTAMP",
+        "review_note": "TEXT",
+        "reviewed_at": "TIMESTAMP",
+        "rework_since": "TIMESTAMP",
+        "rework_subtask_ids": "VARCHAR(500)",
     },
 }
 

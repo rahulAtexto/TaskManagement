@@ -34,6 +34,7 @@ import Signups from "./pages/Signups.jsx";
 import ProjectInbox from "./pages/ProjectInbox.jsx";
 import CollectDevice from "./pages/CollectDevice.jsx";
 import ProofReview from "./pages/ProofReview.jsx";
+import TaskBoard from "./pages/TaskBoard.jsx";
 
 import { PopupProvider } from "./utils/PopupContext";
 import { LanguageProvider } from "./i18n";
@@ -173,6 +174,7 @@ function App() {
                 <Route path="/add-client" element={<ClientAdd />} />
                 <Route path="/client-list" element={<ClientList />} />
                 <Route path="/proof-review" element={<ProofReview />} />
+                <Route path="/task-board" element={<TaskBoard />} />
                 <Route path="/task-assign" element={<TaskAssign />} />
                 <Route path="/task-assign-list" element={<TaskAssignList />} />
                 <Route path="/manage-task" element={<ManageTask />} />
