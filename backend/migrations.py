@@ -73,25 +73,43 @@ def run(engine):
                     conn.execute(text(f"ALTER TABLE {q(table)} ADD COLUMN {q(name)} {ddl}"))
                     print(f" [migration] added {table}.{name}")
 
-        # user_permissions.user_id was once changed to text on the live server.
-        # The code compares it with a user's number, which PostgreSQL refuses
-        # for a text column, so turn it back into a number (keeps every row).
+        # user_permissions.user_id was once changed to text on the live server,
+        # and older code saved the LOGIN NAME there (e.g. "admin") instead of
+        # the user's number. The code compares it with a user's number, which
+        # PostgreSQL refuses for a text column. Fix it once, keeping every
+        # permission: login names become the user's number, exact duplicates
+        # are dropped, then the column becomes a number. A copy of the table
+        # is kept as user_permissions_backup.
         if engine.dialect.name == "postgresql" and insp.has_table("user_permissions"):
             col = next((c for c in insp.get_columns("user_permissions") if c["name"] == "user_id"), None)
             if col is not None and "INT" not in str(col["type"]).upper():
-                bad = conn.execute(text(
-                    "SELECT COUNT(*) FROM user_permissions "
-                    "WHERE user_id IS NOT NULL AND btrim(user_id) !~ '^[0-9]+$'"
+                not_number = "NOT (btrim(p.user_id) ~ '^[0-9]+$')"
+                unknown = conn.execute(text(
+                    "SELECT COUNT(*) FROM user_permissions p WHERE p.user_id IS NOT NULL "
+                    f"AND {not_number} AND NOT EXISTS "
+                    "(SELECT 1 FROM users u WHERE u.user_id = btrim(p.user_id))"
                 )).scalar()
-                if bad:
-                    print(f" [migration] WARNING: user_permissions.user_id has {bad} non-number "
-                          "values; left as text. Permission checks may fail.")
+                if unknown:
+                    print(f" [migration] WARNING: user_permissions has {unknown} rows whose user_id "
+                          "is neither a number nor a known login name; left unchanged.")
                 else:
+                    if not insp.has_table("user_permissions_backup"):
+                        conn.execute(text("CREATE TABLE user_permissions_backup AS SELECT * FROM user_permissions"))
+                    moved = conn.execute(text(
+                        "UPDATE user_permissions p SET user_id = u.id::text FROM users u "
+                        f"WHERE u.user_id = btrim(p.user_id) AND {not_number}"
+                    )).rowcount
+                    dupes = conn.execute(text(
+                        "DELETE FROM user_permissions a USING user_permissions b "
+                        "WHERE a.id > b.id AND btrim(a.user_id) = btrim(b.user_id) "
+                        "AND a.permission_code IS NOT DISTINCT FROM b.permission_code"
+                    )).rowcount
                     conn.execute(text(
                         "ALTER TABLE user_permissions ALTER COLUMN user_id TYPE INTEGER "
                         "USING NULLIF(btrim(user_id), '')::integer"
                     ))
-                    print(" [migration] changed user_permissions.user_id to a number")
+                    print(f" [migration] user_permissions.user_id is now a number "
+                          f"({moved} login names converted, {dupes} duplicates removed)")
 
         # Make sure the first organisation exists
         org_id = conn.execute(
