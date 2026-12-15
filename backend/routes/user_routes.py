@@ -51,7 +51,7 @@ if not SECRET_KEY:
         "SECRET_KEY is not set. Add SECRET_KEY=<any long random text> to backend/.env"
     )
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 30
+ACCESS_TOKEN_EXPIRE_MINUTES = 15   # a login lasts 15 minutes
 
 security = HTTPBearer()
 limiter = Limiter(key_func=get_remote_address)

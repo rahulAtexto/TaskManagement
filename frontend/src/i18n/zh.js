@@ -202,6 +202,7 @@ const zh = {
   "You don't have access to this.": "您无权访问此内容。",
   "You don't have permission.": "您没有权限。",
   "You are not allowed to perform this action": "您无权执行此操作",
+  "Your session has expired. Please log in again.": "登录已过期，请重新登录。",
   // ---- deadlines, timer and completion ----
   "{d}d {h}h {m}m": "{d}天 {h}小时 {m}分",
   "{h}h {m}m": "{h}小时 {m}分",

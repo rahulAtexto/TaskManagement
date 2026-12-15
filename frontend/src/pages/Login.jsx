@@ -188,6 +188,7 @@ import React, { useState } from "react";
 import axios from "axios";
 import { Link } from "react-router-dom";
 import { useT, useI18n, LanguageSwitcher } from "../i18n";
+import { takeExpiredFlag } from "../utils/session";
 
 const Login = ({ setAuth, setRole }) => {
   const t = useT();
@@ -197,7 +198,10 @@ const Login = ({ setAuth, setRole }) => {
     password: "",
   });
 
-  const [error, setError] = useState("");
+  // Shown when the user was logged out because the 15-minute session ended
+  const [error, setError] = useState(() =>
+    takeExpiredFlag() ? t("Your session has expired. Please log in again.") : ""
+  );
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
