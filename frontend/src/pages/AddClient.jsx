@@ -2,6 +2,7 @@ import { useEffect, useState, useMemo } from "react";
 import axios from "axios";
 import { usePopup } from "../utils/PopupContext";
 import { useNavigate } from "react-router-dom";
+import PasswordInput from "../components/PasswordInput";
 
 
 
@@ -225,6 +226,14 @@ const validate = () => {
             onChange={(e) => setForm({ ...form, [key]: e.target.value })}
             className={inputClass}
             disabled={!canAdd}
+          />
+        ) : type === "password" ? (
+          <PasswordInput
+            value={form[key] || ""}
+            onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+            className={inputClass}
+            disabled={!canAdd}
+            autoComplete="new-password"
           />
         ) : (
           <input

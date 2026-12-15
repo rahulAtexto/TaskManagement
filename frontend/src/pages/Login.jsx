@@ -189,6 +189,7 @@ import axios from "axios";
 import { Link } from "react-router-dom";
 import { useT, useI18n, LanguageSwitcher } from "../i18n";
 import { takeExpiredFlag } from "../utils/session";
+import { Eye, EyeOff } from "lucide-react";
 
 const Login = ({ setAuth, setRole }) => {
   const t = useT();
@@ -356,9 +357,11 @@ const Login = ({ setAuth, setRole }) => {
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-blue-600 hover:text-blue-500"
+              className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-gray-500 hover:text-gray-800"
+              aria-label={showPassword ? t("Hide password") : t("Show password")}
+              title={showPassword ? t("Hide password") : t("Show password")}
             >
-              {showPassword ? t("Hide") : t("Show")}
+              {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
             </button>
           </div>
 

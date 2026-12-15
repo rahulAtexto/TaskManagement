@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import axios from "axios";
 import { useT, useI18n, LanguageSwitcher } from "../i18n";
 import { errorText } from "../utils/auth";
+import PasswordInput from "../components/PasswordInput";
 
 const input =
   "w-full px-3 py-2.5 rounded-md bg-gray-50 border border-gray-300 text-gray-800 placeholder-gray-400 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none";
@@ -159,10 +160,10 @@ export default function Signup({ kind }) {
             </Field>
             <div className="grid sm:grid-cols-2 gap-3">
               <Field label={t("Password")}>
-                <input type="password" className={input} value={f.password} onChange={set("password")} required autoComplete="new-password" />
+                <PasswordInput className={input} value={f.password} onChange={set("password")} required autoComplete="new-password" />
               </Field>
               <Field label={t("Confirm password")}>
-                <input type="password" className={input} value={f.confirm} onChange={set("confirm")} required autoComplete="new-password" />
+                <PasswordInput className={input} value={f.confirm} onChange={set("confirm")} required autoComplete="new-password" />
               </Field>
             </div>
 

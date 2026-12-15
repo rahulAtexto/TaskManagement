@@ -320,6 +320,7 @@ import axios from "axios";
 import { usePopup } from "../utils/PopupContext";
 import { validateUserForm } from "../utils/validation";
 import { useNavigate } from "react-router-dom";
+import PasswordInput from "../components/PasswordInput";
 
 function UserAdd() {
   const { showPopup } = usePopup();
@@ -500,14 +501,25 @@ function UserAdd() {
         <label className="text-sm font-medium text-gray-600">
           {label} {required && <span className="text-red-500">*</span>}
         </label>
-        <input
-          type={type}
-          value={form[key] || ""}
-          onChange={(e) => setForm({ ...form, [key]: e.target.value })}
-          className={`w-full px-3 py-2 rounded-lg border bg-gray-50 transition
-            ${errMsg ? "border-red-500 focus:ring-red-500" : "border-gray-300 focus:ring-blue-500"}`}
-          disabled={!canAdd}
-        />
+        {type === "password" ? (
+          <PasswordInput
+            value={form[key] || ""}
+            onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+            className={`w-full px-3 py-2 rounded-lg border bg-gray-50 transition
+              ${errMsg ? "border-red-500 focus:ring-red-500" : "border-gray-300 focus:ring-blue-500"}`}
+            disabled={!canAdd}
+            autoComplete="new-password"
+          />
+        ) : (
+          <input
+            type={type}
+            value={form[key] || ""}
+            onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+            className={`w-full px-3 py-2 rounded-lg border bg-gray-50 transition
+              ${errMsg ? "border-red-500 focus:ring-red-500" : "border-gray-300 focus:ring-blue-500"}`}
+            disabled={!canAdd}
+          />
+        )}
         {errMsg && <p className="text-red-600 text-xs mt-1 font-medium">{errMsg}</p>}
       </div>
     );
