@@ -173,6 +173,10 @@ class Project(Base):
     member_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     member_assigned_at = Column(DateTime, nullable=True)
 
+    # Set when the Super Admin created the project for a customer
+    created_by_admin = Column(Boolean, nullable=True, default=False)
+    created_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+
 class ClientContactPerson(Base):
     __tablename__ = "ClientContactPerson"
 

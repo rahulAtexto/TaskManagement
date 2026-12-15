@@ -1020,6 +1020,9 @@ function ProjectAdd() {
   });
 
   const [loading, setLoading] = useState(false);
+  // The Super Admin creates a project for a customer (picked below)
+  const isAdmin = localStorage.getItem("role") === "superadmin";
+  const [customers, setCustomers] = useState([]);
   const [fieldErrors, setFieldErrors] = useState({});
   const [isValid, setIsValid] = useState(false);
   const [touched, setTouched] = useState({});
@@ -1061,6 +1064,7 @@ function ProjectAdd() {
 
   const validateForm = () => {
     const errors = {};
+    if (isAdmin && !form.client_id) errors.client_id = "Please choose the customer";
     if (!form.service?.trim()) errors.service = "Service number is required";
     else if (form.service.trim().length > 100) errors.service = "Service number is too long (max 100 characters)";
     if (!form.project_id?.trim()) errors.project_id = "Project Title is required";
@@ -1068,7 +1072,7 @@ function ProjectAdd() {
     if (!form.country) errors.country = "Country is required";
     if (!form.contact_person?.trim()) errors.contact_person = "Contact person is required";
     if (!form.phone) errors.phone = "Phone number is required";
-    else if (!/^\+?\d{10,15}$/.test(form.phone)) errors.phone = "Invalid phone (e.g. +919876543210)";
+    else if (form.phone.trim().length > 20) errors.phone = "Phone number is too long (max 20 characters)";
 
     if (!form.address?.trim()) errors.address = "Address is required";
 
@@ -1120,6 +1124,15 @@ function ProjectAdd() {
     debounceTimerRef.current = setTimeout(() => checkExistingProject(form.project_id), 600);
     return () => clearTimeout(debounceTimerRef.current);
   }, [form.project_id, checkExistingProject]);
+
+  // Super Admin: load the customers to choose from
+  useEffect(() => {
+    if (!isAdmin) return;
+    axios.get(`${API}/clients`, { headers: { Authorization: `Bearer ${localStorage.getItem("token")}` } })
+      .then((res) => setCustomers((res.data || []).filter((c) => c.is_active !== false)))
+      .catch(console.error);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Auto-fill the service number; once the user types their own, keep it
   const serviceEdited = useRef(false);
@@ -1173,7 +1186,7 @@ function ProjectAdd() {
 
   // Fields that must be filled in (they get a red * and an error right under them)
   const REQUIRED = new Set([
-    "service", "project_id", "project_type", "other_description", "project_date", "start_date",
+    "client_id", "service", "project_id", "project_type", "other_description", "project_date", "start_date",
     "deadline", "country", "contact_person", "phone", "address",
   ]);
   const Star = () => <span className="text-red-500">*</span>;
@@ -1237,6 +1250,7 @@ function ProjectAdd() {
       payload.append("city", form.city?.name || "");
       payload.append("description", form.description || "");
       payload.append("service", form.service.trim());
+      if (isAdmin) payload.append("client_id", form.client_id);
       payload.append("other_description", form.other_description || "");
 
       form.attachments.forEach(file => payload.append("attachments", file));
@@ -1254,7 +1268,7 @@ showPopup("Project created successfully", { type: "success" });
 // Trigger refresh in TaskAssign if it's open
 window.dispatchEvent(new Event('project-created'));
 
-navigate("/project-list");   // or wherever you want
+navigate(isAdmin ? "/project-inbox" : "/project-list");
     } catch (error) {
       showPopup(error.response?.data?.detail || "Failed to create project.", { type: "error" });
     } finally {
@@ -1275,7 +1289,6 @@ navigate("/project-list");   // or wherever you want
           onChange={(e) => {
             if (disabled) return;
             let val = e.target.value;
-            if (key === "phone") val = val.replace(/[^+\d]/g, "").slice(0, 15);
             if (key === "service") serviceEdited.current = true;
             setForm({ ...form, [key]: val });
             touch(key);
@@ -1285,12 +1298,8 @@ navigate("/project-list");   // or wherever you want
             ${err ? "border-red-500 focus:ring-red-500" : "border-gray-300 focus:ring-blue-500"}
             ${disabled ? "bg-gray-100 cursor-not-allowed" : ""}`}
           disabled={disabled || loading}
-          placeholder={key === "phone" ? "+91 9876543210" : ""}
-        /> {key === "phone" && (
-    <p className="text-xs text-gray-400 mt-1">
-      Add phone number with country code
-    </p>
-  )}
+          maxLength={key === "phone" ? 20 : undefined}
+        />
         {err && <p className="text-red-500 text-xs mt-1" data-field-error="true">{err}</p>}
       </div>
     );
@@ -1305,6 +1314,30 @@ navigate("/project-list");   // or wherever you want
         </div>
 
         <div className="bg-white rounded-2xl shadow p-6 space-y-6">
+          {isAdmin && (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-1">
+              <label className="text-sm font-medium text-gray-700">
+                Customer <Star />
+              </label>
+              <select
+                value={form.client_id || ""}
+                onChange={(e) => { setForm({ ...form, client_id: e.target.value }); touch("client_id"); }}
+                onBlur={() => touch("client_id")}
+                className={`w-full px-3 py-2 rounded-lg border bg-white focus:ring-2 ${borderFor("client_id")}`}
+                disabled={loading}
+              >
+                <option value="">Choose the customer</option>
+                {customers.map((c) => (
+                  <option key={c.client_id} value={c.client_id}>{c.client_name}</option>
+                ))}
+              </select>
+              <ErrorText k="client_id" />
+              <p className="text-xs text-amber-700">
+                You are creating this project for the customer. It will be marked "Created by admin" and go to the Project inbox.
+              </p>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <div className="space-y-1">
               {renderInput("Service Number", "service")}

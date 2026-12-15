@@ -572,6 +572,7 @@ function UserList() {
             <input
               type="tel"
               placeholder="Mobile Number"
+              maxLength={20}
               value={form.mobile_number}
               onChange={(e) => setForm({ ...form, mobile_number: e.target.value })}
               className="w-full bg-gray-50 border px-3 py-2 rounded-lg"

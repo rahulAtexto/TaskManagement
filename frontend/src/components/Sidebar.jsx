@@ -122,6 +122,11 @@ function Sidebar({ role, isCollapsed, setIsCollapsed }) {
                 <Inbox size={20} className="text-blue-500" />
                 {!isCollapsed && <span>{t("Project inbox")}</span>}
               </Link>
+              <Link to="/create-project" onClick={(e) => handleIconClick(e)}
+                className={`flex items-center px-3 py-2 rounded-xl transition hover:bg-blue-50 ${isCollapsed ? "justify-center" : "gap-3"}`}>
+                <FolderPlus size={20} className="text-blue-500" />
+                {!isCollapsed && <span>{t("Create project")}</span>}
+              </Link>
             </>
           )}
 

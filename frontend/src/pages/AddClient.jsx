@@ -344,39 +344,10 @@ const validate = () => {
                          <td className="px-4 py-2">
   <input
     type="tel"
-    placeholder="+919876543210"
+    maxLength={20}
     className="w-full px-3 py-2 border rounded-lg bg-gray-50 border-gray-300 focus:ring-2 focus:ring-blue-500"
     value={contact.mobile_no}
-    onChange={(e) => {
-      let value = e.target.value;
-
-      // Allow only + and digits
-      value = value.replace(/[^\d+]/g, "");
-
-      // Only one + at start
-      if (value.includes("+")) {
-        value = "+" + value.replace(/\+/g, "").replace(/^\+/, "");
-      }
-
-      // Max 15 digits excluding +
-      const digitsOnly = value.replace(/\D/g, "");
-      if (digitsOnly.length > 15) return;
-
-      handleContactChange(index, "mobile_no", value);
-    }}
-    onBlur={(e) => {
-      const digitsOnly = e.target.value.replace(/\D/g, "");
-
-      if (
-        e.target.value &&
-        (digitsOnly.length < 8 || digitsOnly.length > 15)
-      ) {
-        showPopup(
-          "Phone number must be between 8 and 15 digits",
-          "error"
-        );
-      }
-    }}
+    onChange={(e) => handleContactChange(index, "mobile_no", e.target.value)}
     disabled={!canAdd}
   />
 </td>

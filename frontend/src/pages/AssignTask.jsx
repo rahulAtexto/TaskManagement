@@ -664,6 +664,7 @@ import Header from "@editorjs/header";
 import List from "@editorjs/list";
 import Paragraph from "@editorjs/paragraph";
 import { Upload, X } from "lucide-react";
+import AdminTag from "../components/AdminTag";
 
 const BASE_URL = "/api";
 
@@ -1134,6 +1135,7 @@ useEffect(() => {
                         className={`px-4 py-3 hover:bg-gray-100 cursor-pointer flex items-center ${isCompleted ? "text-red-600" : "text-gray-800"}`}
                       >
                         #{p.project_id} — {p.project_type}
+                        {p.created_by_admin && <AdminTag className="ml-2" />}
                         {isCompleted && <span className="ml-auto text-xs font-medium">(Completed)</span>}
                       </div>
                     );
@@ -1148,7 +1150,10 @@ useEffect(() => {
         {project && (
           <div className="bg-white p-6 rounded-2xl shadow">
             {/* Project info grid, description, attachments - unchanged */}
-            <h3 className="text-lg font-semibold text-gray-700 mb-5">Project Details</h3>
+            <h3 className="text-lg font-semibold text-gray-700 mb-5">
+              Project Details
+              {project.created_by_admin && <AdminTag className="ml-3" />}
+            </h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5 text-sm mb-8">
               {[
                 ["Service", project.service || "-"],
@@ -1289,6 +1294,7 @@ useEffect(() => {
 
 <input
   placeholder="Mobile Number"
+  maxLength={20}
   value={returnMobile}
   onChange={e => setReturnMobile(e.target.value)}
   className="w-full px-4 py-3 border border-gray-300 rounded-xl"

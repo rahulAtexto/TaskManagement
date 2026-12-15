@@ -123,8 +123,8 @@ export default function Signup({ kind }) {
               <Field label={t("Email")}>
                 <input type="email" className={input} value={f.email} onChange={set("email")} required />
               </Field>
-              <Field label={t("Mobile")} hint={t("With country code, e.g. +86")}>
-                <input className={input} value={f.mobile} onChange={set("mobile")} required />
+              <Field label={t("Mobile")}>
+                <input className={input} value={f.mobile} onChange={set("mobile")} maxLength={20} required />
               </Field>
             </div>
 

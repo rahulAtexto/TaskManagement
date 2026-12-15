@@ -21,25 +21,12 @@ export const validateUserForm = (form, selectedPermissions) => {
   if (!form.email?.trim()) return "Email is required";
   if (!/\S+@\S+\.\S+/.test(form.email)) return "Please enter a valid email";
 
-  // Mobile Number - International Format
+  // Mobile Number - any format is accepted
   if (!form.mobile_number?.trim()) {
     return "Mobile Number is required";
   }
-
-  const mobile = form.mobile_number.trim();
-
-  if (!mobile.startsWith('+')) {
-    return "Mobile number must start with country code (e.g. +91)";
-  }
-
-  const digitsOnly = mobile.replace('+', '').replace(/\s+/g, '');
-
-  if (digitsOnly.length < 8 || digitsOnly.length > 15) {
-    return "Mobile number must contain 8 to 15 digits (including country code)";
-  }
-
-  if (!/^\+\d{8,15}$/.test(mobile.replace(/\s+/g, ''))) {
-    return "Invalid mobile number format. Example: +919876543210";
+  if (form.mobile_number.trim().length > 20) {
+    return "Phone number is too long (max 20 characters)";
   }
 
   // Permissions (for normal users)

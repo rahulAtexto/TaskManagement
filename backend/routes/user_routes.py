@@ -660,6 +660,7 @@ async def create_project(
     project_id: str = Form(...),
     project_type: str = Form(...),
     service: Optional[str] = Form(None),        # typed by the user; empty = automatic
+    client_id: Optional[int] = Form(None),      # Super Admin only: which customer it is for
     other_description: Optional[str] = Form(None),
 
     project_date: Optional[date] = Form(None),
@@ -681,6 +682,8 @@ async def create_project(
     db: Session = Depends(get_db),
     current_user = Depends(get_current_user)
 ):
+    if len((phone or "").strip()) > 20:
+        raise HTTPException(status_code=400, detail="Phone number is too long (max 20 characters)")
     service = (service or "").strip()
     if len(service) > 100:
         raise HTTPException(status_code=400, detail="Service number is too long (max 100 characters)")
@@ -709,8 +712,18 @@ async def create_project(
 
         if hasattr(current_user, "client_id") and current_user.client_id:
             project_dict["client_id"] = current_user.client_id
+        elif role_of(current_user) == SUPERADMIN:
+            # The Super Admin creates it for a customer; it then goes to the Project inbox
+            if not client_id:
+                raise HTTPException(status_code=400, detail="Please choose the customer")
+            customer = db.query(models.Client).filter(models.Client.client_id == client_id).first()
+            if not customer:
+                raise HTTPException(status_code=400, detail="Please choose a valid customer")
+            project_dict["client_id"] = customer.client_id
+            project_dict["created_by_admin"] = True
+            project_dict["created_by_user_id"] = current_user.id
         else:
-            raise HTTPException(status_code=403, detail="Client login required")
+            raise HTTPException(status_code=403, detail="Only customers and the Super Admin can create projects")
 
         # Calculate no_of_days
         if start_date and deadline:
@@ -756,7 +769,11 @@ async def create_project(
         if "unique" in str(e).lower() and "service" in str(e).lower():
             raise HTTPException(status_code=400, detail="Service number already exists. Please try again.")
         raise HTTPException(status_code=400, detail="Project ID or Service number already exists.")
-    
+
+    except HTTPException:
+        db.rollback()
+        raise
+
     except Exception as e:
         db.rollback()
         print("ERROR:", str(e))
@@ -1261,6 +1278,7 @@ def get_projects(
         "description": getattr(p, "description", None),
         "other_description": getattr(p, "other_description", None),
         "attachments": getattr(p, "attachments", None),
+        "created_by_admin": bool(getattr(p, "created_by_admin", False)),
         "end_time": None,
         "is_completed": False
     })

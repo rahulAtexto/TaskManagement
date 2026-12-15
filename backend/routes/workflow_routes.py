@@ -120,6 +120,10 @@ def signup_customer(
         raise HTTPException(400, "Company name and contact name are required")
     if not re.fullmatch(r"\S+@\S+\.\S+", email.strip()):
         raise HTTPException(400, "Please enter a valid email")
+    if not mobile.strip():
+        raise HTTPException(400, "Mobile Number is required")
+    if len(mobile.strip()) > 20:
+        raise HTTPException(400, "Phone number is too long (max 20 characters)")
     check_user_id_username_conflict(db, username)
 
     client = models.Client(
@@ -168,6 +172,10 @@ def signup_engineer(
         raise HTTPException(400, "Name is required")
     if not re.fullmatch(r"\S+@\S+\.\S+", email.strip()):
         raise HTTPException(400, "Please enter a valid email")
+    if not mobile.strip():
+        raise HTTPException(400, "Mobile Number is required")
+    if len(mobile.strip()) > 20:
+        raise HTTPException(400, "Phone number is too long (max 20 characters)")
     check_user_id_username_conflict(db, user_id)
     if db.query(models.User).filter(models.User.email == email.strip()).first():
         raise HTTPException(400, "Email already exists")
@@ -326,6 +334,7 @@ def project_inbox(db: Session = Depends(get_db), current_user=Depends(get_curren
         "client_id": p.client_id, "client_name": clients.get(p.client_id),
         "member_id": p.member_id, "member_name": members.get(p.member_id),
         "member_assigned_at": p.member_assigned_at,
+        "created_by_admin": bool(p.created_by_admin),
     } for p in projects]
 
 

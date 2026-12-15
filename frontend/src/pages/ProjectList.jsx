@@ -999,6 +999,7 @@ import React, { useState, useMemo, useEffect } from "react";
 import axios from "axios";
 import * as XLSX from "xlsx";
 import { saveAs } from "file-saver";
+import AdminTag from "../components/AdminTag";
 
 const BASE_URL = "/api";
 
@@ -1175,7 +1176,10 @@ function ProjectList() {
                             Open Report
                           </button>
                         </td>
-                        <td className="px-6 py-4 font-semibold text-blue-700">{project.project_id}</td>
+                        <td className="px-6 py-4 font-semibold text-blue-700">
+                          {project.project_id}
+                          {project.created_by_admin && <AdminTag className="ml-2" />}
+                        </td>
                         <td className="px-6 py-4">{project.service || "—"}</td>
                         <td className="px-6 py-4">{project.project_type || "—"}</td>
                         <td className="px-6 py-4">

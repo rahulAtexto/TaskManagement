@@ -33,6 +33,8 @@ NEW_COLUMNS = {
     "projects": {
         "member_id": "INTEGER",
         "member_assigned_at": "TIMESTAMP",
+        "created_by_admin": "BOOLEAN DEFAULT FALSE",
+        "created_by_user_id": "INTEGER",
     },
     "task_assignments": {
         "member_id": "INTEGER",
