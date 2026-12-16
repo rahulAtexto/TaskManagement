@@ -107,8 +107,9 @@ def work_status(db, task, prog=None):
 
 def is_open(db, task):
     """True while the engineer is still on this task: from assignment until
-    the member accepts the completed work."""
-    if task.completion_status == ACCEPTED:
+    he presses "I have completed". If the member sends it back for rework,
+    it is open again."""
+    if task.completion_status in (SUBMITTED, ACCEPTED):
         return False
     return not progress(db, task)["is_completed"]
 

@@ -1307,7 +1307,7 @@ useEffect(() => {
               </select>
               {Object.keys(busyEngineers).length > 0 && (
                 <p className="text-xs text-gray-500">
-                  🔒 = still working on another task. They can be assigned again after the member accepts that work.
+                  🔒 = still working on another task. They can be assigned again once they press "I have completed".
                 </p>
               )}
               <div className="relative">

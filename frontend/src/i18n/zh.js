@@ -253,7 +253,7 @@ const zh = {
   "done": "已完成",
   "You can give the remaining subtasks to another engineer below.": "您可以在下方把剩余的子任务分配给其他工程师。",
   "Every subtask is already given to an engineer.": "所有子任务都已分配给工程师。",
-  "🔒 = still working on another task. They can be assigned again after the member accepts that work.": "🔒 = 仍在进行其他任务。成员验收该工作后才能再次分配。",
+  "🔒 = still working on another task. They can be assigned again once they press \"I have completed\".": "🔒 = 仍在进行其他任务。工程师点击“我已完成”后即可再次分配。",
   "Not assigned yet. The amount is calculated once work is done.": "尚未分配。工作完成后才会计算金额。",
   "Work has not started yet. The amount is calculated once work is done.": "工作尚未开始。工作完成后才会计算金额。",
   "Hours worked": "工作小时数",

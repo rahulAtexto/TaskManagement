@@ -978,13 +978,13 @@ async def assign_task(
         else:
             member_id = current_user.id
 
-        # An engineer works on one task at a time: busy until the member accepts it
+        # An engineer works on one task at a time: busy until he presses "I have completed"
         busy_on = tl.busy_engineers(db).get(engineer.id)
         if busy_on is not None:
             raise HTTPException(
                 status_code=400,
                 detail=f"{engineer.name} is still working on project {busy_on}. "
-                       "You can assign this engineer again after that work is accepted.",
+                       "You can assign this engineer again after they press 'I have completed'.",
             )
 
         # One project can be split between engineers, but each subtask goes to one engineer
