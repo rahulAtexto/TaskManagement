@@ -107,11 +107,16 @@ def work_status(db, task, prog=None):
 
 def is_open(db, task):
     """True while the engineer is still on this task: from assignment until
-    he presses "I have completed". If the member sends it back for rework,
-    it is open again."""
+    he presses "I have completed" (or all his subtasks are done and none is
+    running). If the member sends it back for rework, it is open again."""
     if task.completion_status in (SUBMITTED, ACCEPTED):
         return False
-    return not progress(db, task)["is_completed"]
+    prog = progress(db, task)
+    if prog["is_completed"]:
+        return False
+    if prog["all_subtasks_done"] and running_subtask(db, task.id) is None:
+        return False
+    return True
 
 
 def busy_engineers(db, exclude_task_id=None):

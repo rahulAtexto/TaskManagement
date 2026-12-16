@@ -1300,7 +1300,7 @@ useEffect(() => {
                   const busyOn = busyEngineers[String(eng.id)];
                   return (
                     <option key={eng.id} value={eng.id} disabled={busyOn !== undefined}>
-                      {busyOn !== undefined ? `${eng.name} (${t("Assigned")} 🔒)` : eng.name}
+                      {busyOn !== undefined ? `${eng.name} (${t("Assigned")} 🔒 #${busyOn})` : eng.name}
                     </option>
                   );
                 })}
