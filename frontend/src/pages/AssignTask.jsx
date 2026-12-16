@@ -665,10 +665,12 @@ import List from "@editorjs/list";
 import Paragraph from "@editorjs/paragraph";
 import { Upload, X } from "lucide-react";
 import AdminTag from "../components/AdminTag";
+import { useT } from "../i18n";
 
 const BASE_URL = "/api";
 
 function TaskAssign() {
+  const t = useT();
   const { showPopup } = usePopup();
   const navigate = useNavigate();
   const dropdownRef = useRef(null);
@@ -677,6 +679,11 @@ function TaskAssign() {
 
   const [projects, setProjects] = useState([]);
   const [unassignedProjects, setUnassignedProjects] = useState([]);
+  // subtask id -> engineer who already has it on this project
+  const [takenSubtasks, setTakenSubtasks] = useState({});
+  const [projectEngineers, setProjectEngineers] = useState([]);
+  // engineer id -> project he is still working on (can't take another task)
+  const [busyEngineers, setBusyEngineers] = useState({});
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [project, setProject] = useState(null);
   const [engineers, setEngineers] = useState([]);
@@ -805,7 +812,7 @@ const refreshProjects = useCallback(async () => {
             `${BASE_URL}/projects/${encodedId}/assignment-status`,
             authHeader
           );
-          return { ...p, isAssigned: statusRes.data.is_assigned === true };
+          return { ...p, isAssigned: statusRes.data.is_assigned === true, assignedCount: statusRes.data.assignment_count || 0 };
         } catch {
           return { ...p, isAssigned: false };
         }
@@ -813,7 +820,7 @@ const refreshProjects = useCallback(async () => {
     );
 
     setProjects(allProjects);
-    setUnassignedProjects(checked.filter(p => !p.isAssigned));
+    setUnassignedProjects(checked);
   } catch (err) {
     console.error(err);
   }
@@ -850,7 +857,7 @@ useEffect(() => {
                 `${BASE_URL}/projects/${encodedId}/assignment-status`,
                 authHeader
               );
-              return { ...p, isAssigned: statusRes.data.is_assigned === true };
+              return { ...p, isAssigned: statusRes.data.is_assigned === true, assignedCount: statusRes.data.assignment_count || 0 };
             } catch {
               return { ...p, isAssigned: false };
             }
@@ -858,7 +865,7 @@ useEffect(() => {
         );
 
         setProjects(allProjects);
-        setUnassignedProjects(checked.filter(p => !p.isAssigned));
+        setUnassignedProjects(checked);
       } catch (err) {
         console.error(err);
       }
@@ -873,6 +880,10 @@ useEffect(() => {
 
     axios.get(`${BASE_URL}/users`, authHeader)
       .then(res => setEngineers(res.data.filter(u => u.user_type === "engineer" && u.is_active)))
+      .catch(console.error);
+
+    axios.get(`${BASE_URL}/engineer-availability`, authHeader)
+      .then(res => setBusyEngineers(res.data?.busy || {}))
       .catch(console.error);
 
     axios.get(`${BASE_URL}/clients`, authHeader)
@@ -903,7 +914,10 @@ useEffect(() => {
     ])
       .then(([projectRes, statusRes]) => {
         setProject(projectRes.data);
-        setIsAlreadyAssigned(statusRes.data.is_assigned === true);
+        // A project can be split between engineers, so it is never blocked here
+        setIsAlreadyAssigned(false);
+        setTakenSubtasks(statusRes.data.taken_subtasks || {});
+        setProjectEngineers(statusRes.data.engineers || []);
       })
       .catch(console.error)
       .finally(() => setCheckingAssignment(false));
@@ -981,21 +995,26 @@ useEffect(() => {
   };
 
   // Selection is kept by subtask id (two subtasks can share a name in different test types)
+  const isTaken = (id) => takenSubtasks[String(id)] !== undefined;
+  const freeSubtasks = subtasks.filter(s => !isTaken(s.id));
+
   const toggleSubtask = (id) => {
+    if (isTaken(id)) return;
     setSelectedSubtasks(prev =>
       prev.includes(id) ? prev.filter(s => s !== id) : [...prev, id]
     );
   };
 
   const handleSelectAll = () => {
-    const allIds = subtasks.map(s => s.id);
+    const allIds = freeSubtasks.map(s => s.id);
     setSelectedSubtasks(prev =>
       prev.length === allIds.length ? [] : allIds
     );
   };
 
   const toggleGroup = (items) => {
-    const ids = items.map(s => s.id);
+    const ids = items.filter(s => !isTaken(s.id)).map(s => s.id);
+    if (ids.length === 0) return;
     const allOn = ids.every(id => selectedSubtasks.includes(id));
     setSelectedSubtasks(prev =>
       allOn ? prev.filter(id => !ids.includes(id)) : [...new Set([...prev, ...ids])]
@@ -1123,7 +1142,7 @@ useEffect(() => {
               <div className="absolute left-0 right-0 mt-2 bg-white border border-gray-300 rounded-xl shadow-xl max-h-80 overflow-auto z-50 py-1">
                 {unassignedProjects.length === 0 ? (
                   <div className="px-4 py-6 text-center text-gray-500">
-                    No unassigned projects available
+                    No projects available
                   </div>
                 ) : (
                   unassignedProjects.map((p) => {
@@ -1136,6 +1155,11 @@ useEffect(() => {
                       >
                         #{p.project_id} — {p.project_type}
                         {p.created_by_admin && <AdminTag className="ml-2" />}
+                        {p.isAssigned && (
+                          <span className="ml-2 text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full">
+                            {`Assigned to ${p.assignedCount} engineer(s)`}
+                          </span>
+                        )}
                         {isCompleted && <span className="ml-auto text-xs font-medium">(Completed)</span>}
                       </div>
                     );
@@ -1218,6 +1242,28 @@ useEffect(() => {
           </div>
         )}
 
+        {/* Engineers already on this project */}
+        {project && projectEngineers.length > 0 && (
+          <div className="bg-blue-50 border border-blue-200 text-blue-900 p-5 rounded-2xl shadow">
+            <p className="font-semibold">Already working on this project</p>
+            <ul className="text-sm mt-2 space-y-1">
+              {projectEngineers.map(e => (
+                <li key={e.task_id}>
+                  <span translate="no">{e.engineer_name || "Engineer"}</span>
+                  {" — "}
+                  <span>{`${e.subtask_ids.length} subtask(s)`}</span>
+                  {!e.open && <span>{" (done)"}</span>}
+                </li>
+              ))}
+            </ul>
+            <p className="text-sm mt-2">
+              {freeSubtasks.length > 0
+                ? "You can give the remaining subtasks to another engineer below."
+                : "Every subtask is already given to an engineer."}
+            </p>
+          </div>
+        )}
+
         {/* Already Assigned Warning */}
         {project && isAlreadyAssigned && (
           <div className="bg-yellow-50 border border-yellow-300 text-yellow-800 p-5 rounded-2xl flex gap-4 shadow">
@@ -1250,10 +1296,20 @@ useEffect(() => {
                 className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:border-blue-500"
               >
                 <option value="">Select Engineer</option>
-                {engineers.map(eng => (
-                  <option key={eng.id} value={eng.id}>{eng.name}</option>
-                ))}
+                {engineers.map(eng => {
+                  const busyOn = busyEngineers[String(eng.id)];
+                  return (
+                    <option key={eng.id} value={eng.id} disabled={busyOn !== undefined}>
+                      {busyOn !== undefined ? `${eng.name} (${t("Assigned")} 🔒)` : eng.name}
+                    </option>
+                  );
+                })}
               </select>
+              {Object.keys(busyEngineers).length > 0 && (
+                <p className="text-xs text-gray-500">
+                  🔒 = still working on another task. They can be assigned again after the member accepts that work.
+                </p>
+              )}
               <div className="relative">
     <input
       value={rate ? `${rate} / per day` : ""}
@@ -1313,7 +1369,7 @@ useEffect(() => {
               <div className="flex justify-between items-center mb-4">
                 <h3 className="font-semibold text-gray-700">Subtask Assignment <span className="text-red-500">*</span></h3>
                 <button onClick={handleSelectAll} className="text-blue-600 text-sm hover:underline">
-                  {selectedSubtasks.length === subtasks.length ? "Unselect All" : "Select All"}
+                  {freeSubtasks.length > 0 && selectedSubtasks.length === freeSubtasks.length ? "Unselect All" : "Select All"}
                 </button>
               </div>
 
@@ -1334,27 +1390,33 @@ useEffect(() => {
                           )}
                         </h4>
                         <button type="button" onClick={() => toggleGroup(items)} className="text-blue-600 text-xs hover:underline">
-                          {items.every(s => selectedSubtasks.includes(s.id)) ? "Unselect group" : "Select group"}
+                          {items.filter(s => !isTaken(s.id)).length > 0 &&
+                            items.filter(s => !isTaken(s.id)).every(s => selectedSubtasks.includes(s.id)) ? "Unselect group" : "Select group"}
                         </button>
                       </div>
                       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
                         {items.map(s => {
                           const on = selectedSubtasks.includes(s.id);
+                          const takenBy = takenSubtasks[String(s.id)];
                           return (
                             <label
                               key={s.id}
-                              className={`p-4 rounded-xl border cursor-pointer transition-all flex items-center gap-2
-                                ${on ? "bg-blue-50 border-blue-500" : "bg-gray-50 hover:border-blue-400"}`}
+                              title={takenBy ? `Already given to ${takenBy}` : undefined}
+                              className={`p-4 rounded-xl border transition-all flex items-center gap-2
+                                ${takenBy ? "bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed"
+                                  : on ? "bg-blue-50 border-blue-500 cursor-pointer" : "bg-gray-50 hover:border-blue-400 cursor-pointer"}`}
                             >
                               <input
                                 type="checkbox"
-                                checked={on}
+                                checked={on || !!takenBy}
+                                disabled={!!takenBy}
                                 onChange={() => toggleSubtask(s.id)}
                                 className="w-4 h-4 accent-blue-600"
                               />
                               <div>
                                 <span className="text-sm font-medium block">{s.subtask_name}</span>
                                 {s.category && <span className="text-xs text-gray-500">({s.category})</span>}
+                                {takenBy && <span className="text-xs text-gray-500 block">{`🔒 ${takenBy}`}</span>}
                               </div>
                             </label>
                           );

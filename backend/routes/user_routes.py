@@ -978,13 +978,43 @@ async def assign_task(
         else:
             member_id = current_user.id
 
-        # Check if already assigned
-        existing = db.query(models.TaskAssignment).filter(
-            models.TaskAssignment.project_id == project_id
-        ).first()
+        # An engineer works on one task at a time: busy until the member accepts it
+        busy_on = tl.busy_engineers(db).get(engineer.id)
+        if busy_on is not None:
+            raise HTTPException(
+                status_code=400,
+                detail=f"{engineer.name} is still working on project {busy_on}. "
+                       "You can assign this engineer again after that work is accepted.",
+            )
 
-        if existing:
-            raise HTTPException(status_code=400, detail="Project is already assigned")
+        # One project can be split between engineers, but each subtask goes to one engineer
+        siblings = db.query(models.TaskAssignment).filter(
+            models.TaskAssignment.project_id == project_id
+        ).all()
+        wanted_ids = []
+        if subtask_ids:
+            try:
+                wanted_ids = [int(x) for x in json.loads(subtask_ids)]
+            except Exception:
+                raise HTTPException(status_code=400, detail="Invalid subtask list")
+        if siblings:
+            if not wanted_ids:
+                raise HTTPException(status_code=400, detail="Please choose the subtasks for this engineer")
+            taken = {}
+            for sib in siblings:
+                for sid in tl.assigned_subtask_ids(db, sib.id):
+                    taken[sid] = sib.engineer_name or "another engineer"
+            clash = [sid for sid in wanted_ids if sid in taken]
+            if clash:
+                names = {r.id: r.subtask_name for r in db.query(models.SubTask).filter(models.SubTask.id.in_(clash))}
+                listing = ", ".join(f"{names.get(sid, sid)} ({taken[sid]})" for sid in clash)
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"These subtasks are already given to another engineer on this project: {listing}",
+                )
+        # The device is collected once per project: if that proof is already
+        # approved, the next engineer can start straight away
+        device_done = any(access.stage_of(sib) == "approved" for sib in siblings)
 
         # Save additional files
         saved_filenames = []
@@ -1003,7 +1033,7 @@ async def assign_task(
         assignment = models.TaskAssignment(
             project_id=project_id,
             engineer_id=engineer_id,
-            engineer_name=engineer_name,
+            engineer_name=engineer_name or engineer.name,
             test_rate=test_rate,
             return_mode=return_mode,
             return_address=return_address,
@@ -1013,7 +1043,7 @@ async def assign_task(
             additional_notes=additional_notes,
             additional_attachments=",".join(saved_filenames) if saved_filenames else None,
             member_id=member_id,
-            stage="collection",
+            stage="approved" if device_done else "collection",
         )
         timer_delta = None
         if timer_amount:
@@ -1135,15 +1165,38 @@ def check_project_assigned(
 ):
     project_id = project_id.strip()                 # ← Add this line
     access.require_role(current_user, SUPERADMIN, MEMBER)
-
-    existing_assignment = db.query(models.TaskAssignment).filter(
+    assignments = db.query(models.TaskAssignment).filter(
         models.TaskAssignment.project_id == project_id
-    ).first()
-
+    ).order_by(models.TaskAssignment.id).all()
+    # One project can be split: each subtask belongs to at most one engineer
+    taken = {}
+    engineers = []
+    for a in assignments:
+        ids = tl.assigned_subtask_ids(db, a.id)
+        for sid in ids:
+            taken[str(sid)] = a.engineer_name or "another engineer"
+        engineers.append({
+            "task_id": a.id,
+            "engineer_id": a.engineer_id,
+            "engineer_name": a.engineer_name,
+            "subtask_ids": ids,
+            "open": tl.is_open(db, a),
+        })
     return {
         "project_id": project_id,
-        "is_assigned": existing_assignment is not None
+        "is_assigned": len(assignments) > 0,
+        "assignment_count": len(assignments),
+        "taken_subtasks": taken,      # {subtask_id: engineer name}
+        "engineers": engineers,
     }
+
+
+@router.get("/engineer-availability")
+def engineer_availability(db: Session = Depends(get_db), current_user = Depends(get_current_user)):
+    """Engineers who still have an open task can't get another one yet."""
+    access.require_role(current_user, SUPERADMIN, MEMBER)
+    busy = tl.busy_engineers(db)
+    return {"busy": {str(eid): pid for eid, pid in busy.items()}}
 
 # @router.get("/projects")
 # def get_projects(
@@ -3092,16 +3145,11 @@ def get_task_report(
         overall_start = min((e.start_time for e in executions if e.start_time), default=None)
         overall_end = max((e.end_time for e in executions if e.end_time), default=None)
 
-        # ==================== NEW BILLING LOGIC ====================
-        if total_hours <= 4:
-            total_billed_days = 0.5
-        elif total_hours <= 8:
-            total_billed_days = 1.0
-        else:
-            total_billed_days = round(total_hours / 8, 2)   # Pro-rate above 8 hours
-
-        rate_per_day = getattr(task, 'test_rate', 0) or 0   # Assuming test_rate is now daily rate
-        total_amount = round(total_billed_days * rate_per_day, 2)
+        # ==================== BILLING: 8-hour day ====================
+        # days = hours / 8 (6 h = 0.75 day); amount = days x the engineer's daily rate
+        rate_per_day = getattr(task, 'test_rate', 0) or 0
+        total_billed_days = tl.billed_days(total_hours)
+        total_amount = tl.amount(total_hours, rate_per_day)
 
         return {
             "task_id": task.id,
@@ -3155,8 +3203,9 @@ def get_client_project_report(
 
         total_working_hours = 0.0
         all_subtasks = []
-
+        hours_by_task = {}      # each engineer is billed at his own daily rate
         for task in tasks:
+            hours_by_task[task.id] = 0.0
             executions = db.query(models.ProjectExecution).filter(
                 models.ProjectExecution.task_assignment_id == task.id
             ).all()
@@ -3181,7 +3230,7 @@ def get_client_project_report(
                         delta = se.subtask_end_time - se.subtask_start_time
                         duration_hours = round(delta.total_seconds() / 3600, 4)
                         total_working_hours += duration_hours
-
+                        hours_by_task[task.id] += duration_hours
                     all_subtasks.append({
                         "subtask_name": subtask_name or "Untitled",
                         "start_time": se.subtask_start_time.isoformat() if se.subtask_start_time else None,
@@ -3190,21 +3239,17 @@ def get_client_project_report(
                         "remarks": getattr(se, 'remarks', None)
                     })
 
-        # ====================== BILLING LOGIC - Pure Proportional ======================
+        # ====================== BILLING: 8-hour day ======================
+        # days = hours / 8 for each engineer, times that engineer's daily rate
         total_working_hours = round(total_working_hours, 4)
-        total_billed_days = 0.0
-        rate = 0.0
-        total_amount = 0.0
-
-        if is_assigned and total_working_hours > 0:
-            rate = getattr(tasks[0], 'test_rate', 0) if tasks else 0
-
-            if total_working_hours <= 4:
-                total_billed_days = round((total_working_hours / 4) * 0.5, 4)
-            else:
-                total_billed_days = 1.0 + round((total_working_hours - 4) / 8, 4)
-
-            total_amount = round(total_billed_days * rate, 2)
+        total_billed_days = tl.billed_days(total_working_hours)
+        total_amount = round(sum(
+            tl.amount(hours_by_task[t.id], getattr(t, 'test_rate', 0) or 0) for t in tasks
+        ), 2)
+        worked_rates = {(t.test_rate or 0) for t in tasks if hours_by_task[t.id] > 0} or \
+                       {(t.test_rate or 0) for t in tasks}
+        # one rate -> show it; engineers on different rates -> None ("varies")
+        rate = worked_rates.pop() if len(worked_rates) == 1 else None
 
         # Return response
         return {

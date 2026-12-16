@@ -286,6 +286,9 @@ function TaskReport() {
                     <p className="text-xl font-bold text-green-600">₹{report.total_amount}</p>
                   </div>
                 </div>
+                <p className="text-xs text-gray-500 -mt-6 mb-8">
+                  1 day = 8 hours of work. Billed days = hours worked ÷ 8; amount = billed days × the engineer's daily rate.
+                </p>
 
                 {/* Subtasks */}
                 <h4 className="text-lg font-semibold mb-3">Subtasks ({report.subtasks?.length || 0})</h4>

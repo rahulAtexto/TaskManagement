@@ -1087,7 +1087,7 @@ function ProjectList() {
         "Assigned Engineer": reportData.assigned_to_engineer || "-",
         "Total Working Hours": reportData.total_working_hours || 0,
         "Billed Days": reportData.total_billed_days || 0,
-        "Rate Used (₹/day)": reportData.rate_used || 0,
+        "Rate Used (₹/day)": reportData.rate_used ?? "Varies by engineer",
         "Total Amount (₹)": reportData.total_amount || 0,
       },
     ];
@@ -1256,14 +1256,34 @@ function ProjectList() {
   <div className="flex flex-wrap items-center gap-x-8 gap-y-3 text-base">
    
 
-    {report.is_assigned && report.total_working_hours > 0 ? (
-      <>
-       
-      </>
-    ) : (
+    {!report.is_assigned ? (
       <span className="text-amber-600 font-medium">
-        Amount not calculated - Project not assigned
+        Not assigned yet. The amount is calculated once work is done.
       </span>
+    ) : !(report.total_working_hours > 0) ? (
+      <span className="text-amber-600 font-medium">
+        Work has not started yet. The amount is calculated once work is done.
+      </span>
+    ) : (
+      <>
+        <div>
+          <span className="text-gray-500">Hours worked: </span>
+          <span className="font-semibold">{Number(report.total_working_hours).toFixed(2)}</span>
+        </div>
+        <div>
+          <span className="text-gray-500">Billed days: </span>
+          <span className="font-semibold">{Number(report.total_billed_days).toFixed(2)}</span>
+        </div>
+        <div>
+          <span className="text-gray-500">Rate (₹/day): </span>
+          <span className="font-semibold">{report.rate_used ?? "Varies by engineer"}</span>
+        </div>
+        <div>
+          <span className="text-gray-500">Total amount: </span>
+          <span className="font-bold text-green-700">₹{Number(report.total_amount || 0).toFixed(2)}</span>
+        </div>
+        <p className="w-full text-xs text-gray-500">1 day = 8 hours of work (for example 6 hours = 0.75 day).</p>
+      </>
     )}
   </div>
 

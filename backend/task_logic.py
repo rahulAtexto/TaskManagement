@@ -105,6 +105,42 @@ def work_status(db, task, prog=None):
     return "in_progress" if (started or prog["completed_subtasks"]) else "not_started"
 
 
+def is_open(db, task):
+    """True while the engineer is still on this task: from assignment until
+    the member accepts the completed work."""
+    if task.completion_status == ACCEPTED:
+        return False
+    return not progress(db, task)["is_completed"]
+
+
+def busy_engineers(db, exclude_task_id=None):
+    """{engineer_id: project_id} for engineers who still have an open task."""
+    busy = {}
+    q = db.query(models.TaskAssignment).filter(
+        (models.TaskAssignment.completion_status.is_(None))
+        | (models.TaskAssignment.completion_status != ACCEPTED)
+    )
+    for t in q.order_by(models.TaskAssignment.id):
+        if t.engineer_id is None or t.id == exclude_task_id or t.engineer_id in busy:
+            continue
+        if is_open(db, t):
+            busy[t.engineer_id] = t.project_id
+    return busy
+
+
+# ───────────────────────── billing ─────────────────────────
+HOURS_PER_DAY = 8
+
+
+def billed_days(hours):
+    """Days charged for the hours worked: an 8-hour day, exact (6 h = 0.75 day)."""
+    return round((hours or 0) / HOURS_PER_DAY, 4)
+
+
+def amount(hours, rate_per_day):
+    return round(billed_days(hours) * (rate_per_day or 0), 2)
+
+
 # ───────────────────────── timer ─────────────────────────
 def _iso(dt):
     return dt.isoformat() + "Z" if dt else None
