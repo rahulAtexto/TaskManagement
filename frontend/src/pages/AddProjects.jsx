@@ -990,7 +990,8 @@ import "react-country-state-city/dist/react-country-state-city.css";
 
 import { usePopup } from "../utils/PopupContext";
 import { useNavigate } from "react-router-dom";
-import { CheckCircle, X, Upload, ChevronDown, ChevronUp } from "lucide-react";
+import { CheckCircle, X, Upload, ChevronDown, ChevronUp, UserPlus } from "lucide-react";
+import NewCustomerModal from "../components/NewCustomerModal";
 
 function ProjectAdd() {
   const API = "/api";
@@ -1023,6 +1024,7 @@ function ProjectAdd() {
   // The Super Admin creates a project for a customer (picked below)
   const isAdmin = localStorage.getItem("role") === "superadmin";
   const [customers, setCustomers] = useState([]);
+  const [showNewCustomer, setShowNewCustomer] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
   const [isValid, setIsValid] = useState(false);
   const [touched, setTouched] = useState({});
@@ -1316,9 +1318,19 @@ navigate(isAdmin ? "/project-inbox" : "/project-list");
         <div className="bg-white rounded-2xl shadow p-6 space-y-6">
           {isAdmin && (
             <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-1">
-              <label className="text-sm font-medium text-gray-700">
-                Customer <Star />
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-sm font-medium text-gray-700">
+                  Customer <Star />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowNewCustomer(true)}
+                  className="inline-flex items-center gap-1 text-sm font-medium text-blue-700 hover:text-blue-900"
+                  disabled={loading}
+                >
+                  <UserPlus size={16} /> New customer
+                </button>
+              </div>
               <select
                 value={form.client_id || ""}
                 onChange={(e) => { setForm({ ...form, client_id: e.target.value }); touch("client_id"); }}
@@ -1332,10 +1344,30 @@ navigate(isAdmin ? "/project-inbox" : "/project-list");
                 ))}
               </select>
               <ErrorText k="client_id" />
+              <p className="text-xs text-gray-600">
+                Choose an existing customer, or click "New customer" to add one.
+              </p>
               <p className="text-xs text-amber-700">
                 You are creating this project for the customer. It will be marked "Created by admin" and go to the Project inbox.
               </p>
             </div>
+          )}
+          {isAdmin && showNewCustomer && (
+            <NewCustomerModal
+              onClose={() => setShowNewCustomer(false)}
+              onCreated={(client, contact) => {
+                setCustomers((list) => [client, ...list.filter((c) => c.client_id !== client.client_id)]);
+                // pick the new customer; fill contact details only if still empty
+                setForm((prev) => ({
+                  ...prev,
+                  client_id: String(client.client_id),
+                  contact_person: prev.contact_person || contact?.person_name || "",
+                  phone: prev.phone || contact?.mobile_no || "",
+                }));
+                touch("client_id");
+                setShowNewCustomer(false);
+              }}
+            />
           )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
