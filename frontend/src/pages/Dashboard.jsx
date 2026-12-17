@@ -562,18 +562,9 @@
 // export default Dashboard;
 import { useEffect, useState, useMemo, useCallback } from "react";
 import axios from "axios";
-import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-} from "recharts";
+import WeekCharts from "../components/WeekCharts";
 import TopBar from "../components/TopBar";
 import { Link } from "react-router-dom";
-import { formatHours } from "../utils/duration";
 function Dashboard() {
   const [projects, setProjects] = useState([]);
   const [assignedTasks, setAssignedTasks] = useState([]);
@@ -624,47 +615,6 @@ function Dashboard() {
     fetchData();
   }, []);
 
-  // ==================== HOURS WORKED DATA ====================
-  const hoursWorkedData = useMemo(() => {
-    const days = [
-      { key: 1, label: "Mon" },
-      { key: 2, label: "Tue" },
-      { key: 3, label: "Wed" },
-      { key: 4, label: "Thu" },
-      { key: 5, label: "Fri" },
-      { key: 6, label: "Sat" },
-      { key: 0, label: "Sun" },
-    ];
-
-    return days.map((day) => {
-      let totalHours = 0;
-
-      assignedTasks
-        .filter((task) => {
-          const taskDate = new Date(task.assigned_date || task.created_at);
-          return !isNaN(taskDate.getTime()) && taskDate.getDay() === day.key;
-        })
-        .forEach((task) => {
-          if (task.total_working_hours != null) {
-            totalHours += Number(task.total_working_hours);
-          } else if (task.subtasks && Array.isArray(task.subtasks)) {
-            const subHours = task.subtasks.reduce((sum, sub) => {
-              return sum + Number(sub.duration_hours || sub.hours || 0);
-            }, 0);
-            totalHours += subHours;
-          } else {
-            totalHours += Number(task.hours || task.duration_hours || task.total_hours || 0);
-          }
-        });
-
-      return {
-        name: day.label,
-        hours: Number(totalHours.toFixed(2)),
-      };
-    });
-  }, [assignedTasks]);
-
-  const totalHoursThisWeek = hoursWorkedData.reduce((sum, item) => sum + item.hours, 0);
 
   const isTaskCompleted = useCallback((task) => {
     if (!task) return false;
@@ -758,29 +708,6 @@ function Dashboard() {
     }).length;
   }, [filteredProjects, filteredTasks, isTaskCompleted]);
 
-  const performanceData = useMemo(() => {
-    const days = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
-    const now = new Date();
-    const thisWeekData = Array(7).fill(0);
-    const lastWeekData = Array(7).fill(0);
-
-    const completedItems = [...projects, ...assignedTasks].filter(item => isTaskCompleted(item));
-
-    completedItems.forEach(item => {
-      const date = new Date(item.completed_at || item.end_time || item.updated_at || item.start_date || item.created_at);
-      if (isNaN(date.getTime())) return;
-      const dayIndex = date.getDay();
-      const diffTime = Math.ceil((now - date) / (1000 * 3600 * 24));
-      if (diffTime <= 7 && diffTime > 0) thisWeekData[dayIndex]++;
-      else if (diffTime <= 14 && diffTime > 7) lastWeekData[dayIndex]++;
-    });
-
-    return days.map((day, index) => ({
-      day,
-      "This Week": thisWeekData[index],
-      "Last Week": lastWeekData[index],
-    }));
-  }, [projects, assignedTasks, isTaskCompleted]);
 
   return (
     <div className="min-h-screen p-6 relative z-10">
@@ -917,65 +844,8 @@ function Dashboard() {
           </div>
         </div>
 
-        {/* Charts */}
-        <div className="grid grid-cols-1 lg:grid-cols-[2fr_1fr] gap-6">
-          {/* Task Performance */}
-          <div className="bg-white rounded-2xl border border-gray-200 p-6">
-            <div className="flex items-start justify-between mb-5">
-              <div>
-                <h2 className="text-lg font-semibold text-gray-800">Task Performance</h2>
-                <div className="flex items-center gap-4 mt-2">
-                  <div className="flex items-center gap-1.5">
-                    <div className="w-2 h-2 rounded-full bg-blue-600"></div>
-                    <span className="text-sm text-gray-500">Assigned Tasks</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <div className="w-2 h-2 rounded-full bg-green-400"></div>
-                    <span className="text-sm text-gray-500">Completed Tasks</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <ResponsiveContainer width="100%" height={280}>
-              <LineChart data={performanceData} margin={{ top: 10, right: 20, left: -20, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="#edf2f7" />
-                <XAxis dataKey="day" tick={{ fill: "#9ca3af", fontSize: 12 }} tickLine={false} axisLine={false} />
-                <YAxis tick={{ fill: "#9ca3af", fontSize: 12 }} tickLine={false} axisLine={false} />
-                <Tooltip contentStyle={{ borderRadius: "12px", border: "1px solid #e5e7eb" }} />
-                <Line type="monotone" dataKey="This Week" stroke="#2563eb" strokeWidth={3} dot={false} activeDot={{ r: 6 }} />
-                <Line type="monotone" dataKey="Last Week" stroke="#4ade80" strokeWidth={3} dot={false} strokeDasharray="6 4" />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-
-          {/* Hours Worked */}
-          <div className="bg-white rounded-2xl border border-gray-200 p-6">
-            <div className="flex items-start justify-between mb-5">
-              <div>
-                <h2 className="text-lg font-semibold text-gray-800">Hours Worked</h2>
-                <p className="text-sm text-gray-500 mt-1">Total engineer work hours this week</p>
-              </div>
-            </div>
-
-            <div className="mb-4">
-              <h1 className="text-5xl font-semibold text-gray-900">
-                {formatHours(totalHoursThisWeek, "0 min")}
-              </h1>
-              <p className="text-emerald-600 font-medium">This Week</p>
-            </div>
-
-            <ResponsiveContainer width="100%" height={220}>
-              <LineChart data={hoursWorkedData}>
-                <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="#edf2f7" />
-                <XAxis dataKey="name" tick={{ fill: "#9ca3af", fontSize: 12 }} tickLine={false} axisLine={false} />
-                <YAxis tick={{ fill: "#9ca3af", fontSize: 12 }} tickLine={false} axisLine={false} />
-                <Tooltip formatter={(value) => [formatHours(value, "0 min"), "Time worked"]} />
-                <Line type="monotone" dataKey="hours" stroke="#2563eb" strokeWidth={3} dot={{ r: 4 }} activeDot={{ r: 6 }} />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
+        {/* Charts: real work times from the server, details on hover */}
+        <WeekCharts />
 
         {/* Recent Tasks */}
         <div className="bg-white rounded-2xl border border-gray-200 p-6">

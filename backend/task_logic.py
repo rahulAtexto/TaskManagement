@@ -18,8 +18,10 @@ Timer
   the timer waits ("waiting") with its full time kept in timer_remaining_s.
   It starts running when the member approves the collection proof.
 """
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
+
+from sqlalchemy import func
 
 import models
 
@@ -288,3 +290,103 @@ def customer_deadline_was(db, project_id):
     if project and project.deadline_original and project.deadline_original != project.deadline:
         return project.deadline_original.isoformat()
     return None
+
+
+# ───────────────────────── dashboards ─────────────────────────
+# Subtask start/end times are saved in the server's local time (datetime.now()),
+# other times in UTC. The charts use the server's local time for both.
+def _local(dt_utc):
+    if not dt_utc:
+        return None
+    return dt_utc.replace(tzinfo=timezone.utc).astimezone().replace(tzinfo=None)
+
+
+def assigned_at(db, task):
+    """When the task was assigned (UTC); old rows fall back to the first work."""
+    if task.created_at:
+        return task.created_at
+    if task.timeline_start:
+        return task.timeline_start
+    first = db.query(models.ProjectExecution).filter(
+        models.ProjectExecution.task_assignment_id == task.id
+    ).order_by(models.ProjectExecution.start_time).first()
+    return first.start_time if first else None
+
+
+def finished_at_local(db, task, prog=None):
+    """When the task counted as completed, in local time (None if not completed)."""
+    prog = prog or progress(db, task)
+    if not prog["is_completed"]:
+        return None
+    ev = db.query(models.TaskEvent).filter(
+        models.TaskEvent.assignment_id == task.id, models.TaskEvent.action == "accepted"
+    ).order_by(models.TaskEvent.id.desc()).first()
+    if ev:
+        return _local(ev.created_at)
+    if task.completed_at:
+        return _local(task.completed_at)
+    last = db.query(func.max(models.ProjectSubtaskExecution.subtask_end_time)).join(
+        models.ProjectExecution,
+        models.ProjectExecution.execution_id == models.ProjectSubtaskExecution.execution_id,
+    ).filter(models.ProjectExecution.task_assignment_id == task.id).scalar()
+    return last
+
+
+def dashboard_week(db, tasks, week=0):
+    """Mon–Sun of this week (week=0) or an earlier one (week=-1, -2 …):
+    time worked per day (and per engineer), tasks assigned and completed."""
+    now = datetime.now()
+    monday = (now - timedelta(days=now.weekday())).date() + timedelta(weeks=week)
+    days = [monday + timedelta(days=i) for i in range(7)]
+    rows = {d: {"date": d.isoformat(), "label": d.strftime("%a"), "hours": 0.0,
+                "engineers": {}, "subtasks": 0,
+                "assigned": 0, "completed": 0,
+                "assigned_projects": [], "completed_projects": []} for d in days}
+
+    task_ids = [t.id for t in tasks]
+    by_id = {t.id: t for t in tasks}
+    if task_ids:
+        q = db.query(models.ProjectSubtaskExecution, models.ProjectExecution.task_assignment_id).join(
+            models.ProjectExecution,
+            models.ProjectExecution.execution_id == models.ProjectSubtaskExecution.execution_id,
+        ).filter(models.ProjectExecution.task_assignment_id.in_(task_ids))
+        for se, tid in q:
+            if not se.subtask_start_time:
+                continue
+            day = se.subtask_start_time.date()
+            if day not in rows:
+                continue
+            end = se.subtask_end_time or now            # still running: count up to now
+            h = max((end - se.subtask_start_time).total_seconds(), 0) / 3600
+            r = rows[day]
+            r["hours"] += h
+            r["subtasks"] += 1
+            name = by_id[tid].engineer_name or "Engineer"
+            r["engineers"][name] = r["engineers"].get(name, 0) + h
+
+    for t in tasks:
+        a = _local(assigned_at(db, t))
+        if a and a.date() in rows:
+            rows[a.date()]["assigned"] += 1
+            rows[a.date()]["assigned_projects"].append(t.project_id)
+        f = finished_at_local(db, t)
+        if f and f.date() in rows:
+            rows[f.date()]["completed"] += 1
+            rows[f.date()]["completed_projects"].append(t.project_id)
+
+    out = []
+    for d in days:
+        r = rows[d]
+        r["hours"] = round(r["hours"], 4)
+        r["engineers"] = sorted(
+            ({"name": n, "hours": round(h, 4)} for n, h in r["engineers"].items()),
+            key=lambda x: -x["hours"])
+        out.append(r)
+    return {
+        "week_start": monday.isoformat(),
+        "week_end": days[-1].isoformat(),
+        "days": out,
+        "total_hours": round(sum(r["hours"] for r in out), 4),
+        "total_assigned": sum(r["assigned"] for r in out),
+        "total_completed": sum(r["completed"] for r in out),
+    }

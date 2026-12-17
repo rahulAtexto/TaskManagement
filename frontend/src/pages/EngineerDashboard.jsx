@@ -148,6 +148,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
 import TopBar from "../components/TopBar";
+import WeekCharts from "../components/WeekCharts";
 import { useT, STAGE_LABELS } from "../i18n";
 import { TimerBadge, CustomerDeadline, WorkStatusBadge, secondsLeft } from "../components/TaskTimer";
 
@@ -306,6 +307,9 @@ const EngineerDashboard = () => {
             </div>
           </div>
         </div>
+
+        {/* His own work this week: hover a day for the details */}
+        <WeekCharts engineer />
 
         {/* Quick Actions */}
         <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm">

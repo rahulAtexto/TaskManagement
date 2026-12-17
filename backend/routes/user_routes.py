@@ -1929,9 +1929,23 @@ def get_assigned_tasks(
             "customer_deadline": tl.customer_deadline(db, a.project_id),
             "customer_deadline_was": tl.customer_deadline_was(db, a.project_id),
             "timer": tl.timer_info(a),
+            "assigned_at": tl._iso(tl.assigned_at(db, a)),
         })
 
     return result
+
+
+@router.get("/dashboard-stats")
+def dashboard_stats(week: int = 0, db: Session = Depends(get_db),
+                    current_user=Depends(get_current_user)):
+    """Charts for the dashboards: time worked per day and tasks assigned /
+    completed per day, for one week (0 = this week, -1 = last week …).
+    Admin sees every task, a member his own tasks, an engineer his own work."""
+    if hasattr(current_user, "client_id"):
+        raise HTTPException(status_code=403, detail="Not for customers")
+    week = max(min(week, 0), -52)
+    tasks = access.assignments_query(db, current_user).all()
+    return tl.dashboard_week(db, tasks, week)
 @router.get("/tasks/{task_id}")
 def get_assigned_task(
     task_id: int,
@@ -2961,7 +2975,7 @@ def get_assigned_tasks(
             "return_email": a.return_email,
             "additional_attachments": getattr(a, "additional_attachments", None),
             "additional_notes": getattr(a, "additional_notes", None),
-            "assigned_at": getattr(a, "assigned_at", None),
+            "assigned_at": tl._iso(tl.assigned_at(db, a)),
             "test_type": getattr(a, "test_type", None),
         })
 

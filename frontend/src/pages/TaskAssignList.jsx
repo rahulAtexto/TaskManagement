@@ -619,7 +619,7 @@ function TaskAssignList() {
                         <td className="px-4 py-3">{task.return_mobile || "-"}</td>
                         <td className="px-4 py-3 text-xs">{task.return_email || "-"}</td>
                         <td className="px-4 py-3 text-gray-600">
-                          {task.assigned_at ? new Date(task.assigned_at).toLocaleDateString() : "-"}
+                          {task.assigned_at ? new Date(task.assigned_at).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) : "-"}
                         </td>
                         <td className="px-4 py-3 text-center">
                           <span className="bg-green-100 text-green-700 px-3 py-1 rounded-full text-xs font-medium">
