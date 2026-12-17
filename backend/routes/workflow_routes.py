@@ -506,6 +506,7 @@ def review_proof(proof_id: int, body: ProofReview, db: Session = Depends(get_db)
             # The time limit is now set by the member's timer (when assigning or later
             # on the Deadlines page), so approving no longer asks for a timeline.
             task.stage = "approved"
+            tl.release_timer(task)   # the time limit starts counting now
             tl.log(db, task, "proof_approved", current_user)
         proof.status = "approved"
     elif body.decision == "reject":
@@ -622,6 +623,7 @@ def _task_summary(db, task, names=None):
         "member_name": names.get(task.member_id),
         "stage": access.stage_of(task),
         "customer_deadline": tl.customer_deadline(db, task.project_id),
+        "customer_deadline_was": tl.customer_deadline_was(db, task.project_id),
         "timer": tl.timer_info(task),
         "work_status": tl.work_status(db, task, prog),
         "completion_status": task.completion_status,
@@ -704,7 +706,7 @@ def task_timer(task_id: int, body: TimerAction, db: Session = Depends(get_db),
         if task.timer_status == "running":
             # Overdue tasks get the extra time from now, not from the old end
             task.timeline_end = max(task.timeline_end or now, now) + d
-        elif task.timer_status == "paused":
+        elif task.timer_status in ("paused", "waiting"):
             task.timer_remaining_s = max(task.timer_remaining_s or 0, 0) + int(d.total_seconds())
         else:
             tl.start_timer(task, d)
@@ -717,6 +719,12 @@ def task_timer(task_id: int, body: TimerAction, db: Session = Depends(get_db),
             end = end.astimezone(timezone.utc).replace(tzinfo=None)
         if end <= now:
             raise HTTPException(400, "The new end must be in the future")
+        if tl.device_pending(task):
+            # still waiting for the device: keep the time, start it on approval
+            tl.start_timer(task, end - now)
+            tl.log(db, task, "timer_" + act, current_user, tl._iso(end))
+            db.commit()
+            return {"message": "Saved", "timer": tl.timer_info(task)}
         if not task.timer_status:
             task.timeline_start = now
         task.timeline_end = end

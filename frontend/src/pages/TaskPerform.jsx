@@ -1346,7 +1346,7 @@ const PerformTask = () => {
                 <div className="flex flex-wrap items-center gap-3 mt-3">
                   <WorkStatusBadge status={workStatus} />
                   <TimerBadge timer={overview.timer} />
-                  <CustomerDeadline date={overview.customer_deadline} />
+                  <CustomerDeadline date={overview.customer_deadline} was={overview.customer_deadline_was} />
                 </div>
               )}
             </div>

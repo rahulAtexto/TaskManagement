@@ -14,6 +14,9 @@ Timer
   The member sets a time limit when assigning, and can pause, resume, give
   more time or set a new end. Times are stored in UTC. While paused, the time
   left is kept in timer_remaining_s.
+  While the engineer still has to collect the device (stage is not approved),
+  the timer waits ("waiting") with its full time kept in timer_remaining_s.
+  It starts running when the member approves the collection proof.
 """
 from datetime import datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
@@ -200,7 +203,7 @@ def timer_info(task):
     if not status:
         return None
     now = datetime.utcnow()
-    if status in ("paused", "done"):
+    if status in ("paused", "done", "waiting"):
         remaining = task.timer_remaining_s or 0
     else:
         remaining = int((task.timeline_end - now).total_seconds()) if task.timeline_end else 0
@@ -223,12 +226,29 @@ def duration(amount, unit):
     raise ValueError("Unit must be hours or days")
 
 
+def device_pending(task):
+    """True while the engineer must still collect the device (proof not approved)."""
+    return (task.stage or "approved") != "approved"
+
+
 def start_timer(task, delta):
+    if device_pending(task):
+        task.timeline_start = None
+        task.timeline_end = None
+        task.timer_status = "waiting"
+        task.timer_remaining_s = int(delta.total_seconds())
+        return
     now = datetime.utcnow()
     task.timeline_start = now
     task.timeline_end = now + delta
     task.timer_status = "running"
     task.timer_remaining_s = None
+
+
+def release_timer(task):
+    """The collection proof was approved: a waiting timer starts counting now."""
+    if task.timer_status == "waiting":
+        start_timer(task, timedelta(seconds=max(task.timer_remaining_s or 0, 0)))
 
 
 def freeze_timer(task, status):
@@ -260,3 +280,11 @@ def log(db, task, action, user=None, detail=None):
 def customer_deadline(db, project_id):
     project = db.query(models.Project).filter(models.Project.project_id == project_id).first()
     return project.deadline.isoformat() if project and project.deadline else None
+
+
+def customer_deadline_was(db, project_id):
+    """The first deadline, when the customer has extended it (else None)."""
+    project = db.query(models.Project).filter(models.Project.project_id == project_id).first()
+    if project and project.deadline_original and project.deadline_original != project.deadline:
+        return project.deadline_original.isoformat()
+    return None

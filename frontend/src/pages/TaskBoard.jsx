@@ -14,6 +14,7 @@ const ACTION_LABELS = {
   completed: "Engineer marked completed",
   rework: "Sent back for rework",
   accepted: "Accepted as completed",
+  deadline_extended: "Deadline extended by customer",
 };
 
 /**
@@ -182,7 +183,7 @@ export default function TaskBoard() {
                   {t("Engineer")}: {task.engineer_name || "-"}
                   {task.member_name && <> · {t("Tionix member")}: {task.member_name}</>}
                 </p>
-                <CustomerDeadline date={task.customer_deadline} />
+                <CustomerDeadline date={task.customer_deadline} was={task.customer_deadline_was} />
               </div>
               <div className="flex flex-col items-end gap-2">
                 <WorkStatusBadge status={task.work_status} />

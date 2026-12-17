@@ -997,14 +997,19 @@
 
 import React, { useState, useMemo, useEffect } from "react";
 import axios from "axios";
-import * as XLSX from "xlsx";
-import { saveAs } from "file-saver";
 import AdminTag from "../components/AdminTag";
 import ProjectStatusBadge from "../components/ProjectStatusBadge";
-import { formatHours } from "../utils/duration";
 
 const BASE_URL = "/api";
 
+const showDate = (d) => (d ? new Date(d + (String(d).length === 10 ? "T00:00:00" : "")).toLocaleDateString("en-IN") : "—");
+
+/*
+  The customer's projects and reports.
+  The report shows only the subtasks and remarks (no times, rates or amounts).
+  The customer can move a project's deadline later; it applies at once and
+  Tionix sees the new date with the old one.
+*/
 function ProjectList() {
   const [projects, setProjects] = useState([]);
   const [selectedProject, setSelectedProject] = useState(null);
@@ -1013,6 +1018,12 @@ function ProjectList() {
   const [loading, setLoading] = useState(false);
   const [loadingReport, setLoadingReport] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  // deadline extension: which project is open and the date chosen
+  const [extending, setExtending] = useState(null);
+  const [newDate, setNewDate] = useState("");
+  const [saving, setSaving] = useState(false);
 
   const token = localStorage.getItem("token");
   const authHeader = useMemo(
@@ -1022,6 +1033,7 @@ function ProjectList() {
 
   useEffect(() => {
     if (token) loadProjects();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
   const loadProjects = async () => {
@@ -1049,6 +1061,7 @@ function ProjectList() {
       setSelectedProject(project);
       setLoadingReport(true);
       setError("");
+      setNotice("");
       setReport(null);
 
       const projectId = project.project_id || project.id;
@@ -1074,46 +1087,48 @@ function ProjectList() {
     setError("");
   };
 
-  const generateExcel = (reportData, projectId) => {
-    if (!reportData) return;
+  const openExtend = (project) => {
+    setExtending(project.project_id);
+    setNewDate("");
+    setError("");
+    setNotice("");
+  };
 
-    const workbook = XLSX.utils.book_new();
+  const saveExtend = async (project) => {
+    if (!newDate) {
+      setError("Please choose the new deadline");
+      return;
+    }
+    try {
+      setSaving(true);
+      setError("");
+      await axios.post(
+        `${BASE_URL}/client-projects/${encodeURIComponent(project.project_id)}/extend-deadline`,
+        { deadline: newDate },
+        authHeader
+      );
+      setExtending(null);
+      setNotice(`Deadline of project ${project.project_id} extended to ${showDate(newDate)}. Tionix has been shown the new date.`);
+      loadProjects();
+    } catch (err) {
+      setError(err.response?.data?.detail || "Could not extend the deadline");
+    } finally {
+      setSaving(false);
+    }
+  };
 
-    const summary = [
-      {
-        "Project ID": reportData.project_id || "-",
-        "Service No": reportData.service || "-",
-        "Project Name": reportData.project_name || "-",
-        "Project Type": reportData.project_type || "-",
-        "Assigned": reportData.is_assigned ? "Yes" : "No",
-        "Assigned Engineer": reportData.assigned_to_engineer || "-",
-        "Time Worked": formatHours(reportData.total_working_hours, "0 min"),
-        "Total Working Hours (decimal)": reportData.total_working_hours || 0,
-        "Billed Days": reportData.total_billed_days || 0,
-        "Rate Used (₹/day)": reportData.rate_used ?? "Varies by engineer",
-        "Total Amount (₹)": reportData.total_amount || 0,
-      },
-    ];
-
-    const subtasks = (reportData.subtasks || []).map((sub, i) => ({
-      "Sr No": i + 1,
-      "Subtask Name": sub.subtask_name || "-",
-      "Start Time": sub.start_time || "-",
-      "End Time": sub.end_time || "In Progress",
-      "Duration": formatHours(sub.duration_hours),
-      "Duration (decimal hours)": sub.duration_hours || 0,
-      "Remarks": sub.remarks || "-",
-    }));
-
-    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(summary), "Summary");
-    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(subtasks), "Subtasks");
-
-    const excelBuffer = XLSX.write(workbook, { bookType: "xlsx", type: "array" });
-    const fileData = new Blob([excelBuffer], {
-      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    });
-
-    saveAs(fileData, `Project_Report_${projectId}.xlsx`);
+  // earliest date the customer may pick: the day after the current deadline (and not in the past)
+  const minDate = (project) => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    let d = today;
+    if (project.deadline) {
+      const next = new Date(project.deadline + "T00:00:00");
+      next.setDate(next.getDate() + 1);
+      if (next > d) d = next;
+    }
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   };
 
   return (
@@ -1126,7 +1141,7 @@ function ProjectList() {
             <div>
               <h2 className="text-2xl font-semibold">Project Reports and Lists</h2>
               <p className="text-sm opacity-90 mt-1">
-                View all client projects and detailed execution reports
+                View your projects, their reports, and give more time when needed
               </p>
             </div>
           </div>
@@ -1135,6 +1150,11 @@ function ProjectList() {
         {error && (
           <div className="bg-red-100 border border-red-300 text-red-700 px-5 py-4 rounded-2xl">
             {error}
+          </div>
+        )}
+        {notice && (
+          <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 px-5 py-4 rounded-2xl">
+            {notice}
           </div>
         )}
 
@@ -1170,7 +1190,7 @@ function ProjectList() {
 
                   <tbody className="divide-y divide-gray-100">
                     {projects.map((project, index) => (
-                      <tr key={project.project_id} className="hover:bg-blue-50/50 transition-colors">
+                      <tr key={project.project_id} className="hover:bg-blue-50/50 transition-colors align-top">
                         <td className="px-6 py-4 font-medium text-gray-700">{index + 1}</td>
                         <td className="px-6 py-4">
                           <button
@@ -1190,8 +1210,46 @@ function ProjectList() {
                         <td className="px-6 py-4">
                           {project.city || ""}, {project.state || ""}
                         </td>
-                        <td className="px-6 py-4 text-gray-600">
-                          {project.deadline ? new Date(project.deadline).toLocaleDateString("en-IN") : "—"}
+                        <td className="px-6 py-4 text-gray-600 min-w-[220px]">
+                          <div>{showDate(project.deadline)}</div>
+                          {project.deadline_was && (
+                            <div className="text-xs font-semibold text-amber-700">
+                              Extended (was {showDate(project.deadline_was)})
+                            </div>
+                          )}
+                          {!project.is_completed && (
+                            extending === project.project_id ? (
+                              <div className="mt-2 flex flex-wrap items-center gap-2">
+                                <input
+                                  type="date"
+                                  min={minDate(project)}
+                                  value={newDate}
+                                  onChange={(e) => setNewDate(e.target.value)}
+                                  className="border border-gray-300 rounded-lg px-2 py-1 text-sm"
+                                />
+                                <button
+                                  onClick={() => saveExtend(project)}
+                                  disabled={saving}
+                                  className="px-3 py-1 text-xs font-medium rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
+                                >
+                                  {saving ? "Saving..." : "Save"}
+                                </button>
+                                <button
+                                  onClick={() => setExtending(null)}
+                                  className="px-3 py-1 text-xs font-medium rounded-lg border border-gray-300 text-gray-600"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                onClick={() => openExtend(project)}
+                                className="mt-2 px-3 py-1 text-xs font-medium rounded-lg border border-blue-300 text-blue-700 hover:bg-blue-50"
+                              >
+                                Extend deadline
+                              </button>
+                            )
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -1202,37 +1260,25 @@ function ProjectList() {
           </div>
         )}
 
-        {/* REPORT VIEW */}
+        {/* REPORT VIEW: subtasks and remarks only */}
         {selectedProject && (
           <div className="bg-white rounded-2xl shadow p-6">
             {loadingReport ? (
               <div className="p-20 text-center">Loading Report...</div>
             ) : report ? (
               <>
-                {/* Title and Buttons */}
                 <div className="flex justify-between items-center mb-6">
                   <h3 className="text-xl font-semibold text-gray-800">
                     Project Report #{report.project_id}
                   </h3>
-
-                  <div className="flex gap-3">
-                    <button
-                      onClick={() => generateExcel(report, selectedProject.project_id)}
-                      className="bg-blue-600 text-white px-5 py-2 rounded-xl font-medium hover:bg-blue-700 text-sm"
-                    >
-                      Export Excel
-                    </button>
-
-                    <button
-                      onClick={handleBack}
-                      className="bg-gray-700 text-white px-5 py-2 rounded-xl font-medium hover:bg-gray-800 text-sm"
-                    >
-                      ← Back to List
-                    </button>
-                  </div>
+                  <button
+                    onClick={handleBack}
+                    className="bg-gray-700 text-white px-5 py-2 rounded-xl font-medium hover:bg-gray-800 text-sm"
+                  >
+                    ← Back to List
+                  </button>
                 </div>
 
-                {/* Project Details */}
                 <div className="grid grid-cols-2 md:grid-cols-3 gap-x-10 gap-y-5 mb-6">
                   <div>
                     <p className="text-sm text-gray-500">Project Name</p>
@@ -1248,60 +1294,17 @@ function ProjectList() {
                   </div>
                 </div>
 
-                {/* Assignment Status */}
-                {!report.is_assigned && (
+                {!report.is_assigned ? (
                   <div className="bg-amber-50 border border-amber-200 text-amber-700 px-5 py-4 rounded-xl mb-6">
                     {report.message || "This project has not been assigned to any engineer yet."}
                   </div>
+                ) : (
+                  <div className="bg-gray-50 border border-gray-200 rounded-xl px-5 py-4 mb-8">
+                    <span className="text-gray-500">Assigned Engineer: </span>
+                    <span className="font-medium text-green-600">{report.assigned_to_engineer}</span>
+                  </div>
                 )}
 
-                {/* Total Hours & Billing */}
-               {/* Total Hours & Billing */}
-<div className="bg-gray-50 border border-gray-200 rounded-xl p-5 mb-8">
-  <div className="flex flex-wrap items-center gap-x-8 gap-y-3 text-base">
-   
-
-    {!report.is_assigned ? (
-      <span className="text-amber-600 font-medium">
-        Not assigned yet. The amount is calculated once work is done.
-      </span>
-    ) : !(report.total_working_hours > 0) ? (
-      <span className="text-amber-600 font-medium">
-        Work has not started yet. The amount is calculated once work is done.
-      </span>
-    ) : (
-      <>
-        <div>
-          <span className="text-gray-500">Time worked: </span>
-          <span className="font-semibold">{formatHours(report.total_working_hours)}</span>
-        </div>
-        <div>
-          <span className="text-gray-500">Billed days: </span>
-          <span className="font-semibold">{Number(report.total_billed_days).toFixed(2)}</span>
-        </div>
-        <div>
-          <span className="text-gray-500">Rate per day: </span>
-          <span className="font-semibold">{report.rate_used != null ? `₹${report.rate_used}` : "Varies by engineer"}</span>
-        </div>
-        <div>
-          <span className="text-gray-500">Total amount: </span>
-          <span className="font-bold text-green-700">₹{Number(report.total_amount || 0).toFixed(2)}</span>
-        </div>
-        <p className="w-full text-xs text-gray-500">1 day = 8 hours of work (for example 6 hours = 0.75 day).</p>
-      </>
-    )}
-  </div>
-
-  {report.assigned_to_engineer && (
-    <div className="mt-3 pt-3 border-t border-gray-200">
-      <span className="text-gray-500">Assigned Engineer: </span>
-      <span className="font-medium text-green-600">{report.assigned_to_engineer}</span>
-    </div>
-  )}
-</div>
-
-                 
-                {/* Subtasks Table */}
                 <h4 className="text-lg font-semibold mb-4">
                   Subtasks ({report.subtasks?.length || 0})
                 </h4>
@@ -1310,11 +1313,8 @@ function ProjectList() {
                   <table className="w-full text-sm border">
                     <thead className="bg-gray-100">
                       <tr>
-                        <th className="px-4 py-3 text-left">Sr</th>
+                        <th className="px-4 py-3 text-left w-16">Sr</th>
                         <th className="px-4 py-3 text-left">Subtask</th>
-                        <th className="px-4 py-3 text-left">Start</th>
-                        <th className="px-4 py-3 text-left">End</th>
-                        <th className="px-4 py-3 text-right">Time</th>
                         <th className="px-4 py-3 text-left">Remarks</th>
                       </tr>
                     </thead>
@@ -1323,10 +1323,7 @@ function ProjectList() {
                         <tr key={i} className="border-t hover:bg-gray-50">
                           <td className="px-4 py-3">{i + 1}</td>
                           <td className="px-4 py-3">{sub.subtask_name}</td>
-                          <td className="px-4 py-3">{sub.start_time || "-"}</td>
-                          <td className="px-4 py-3">{sub.end_time || "In Progress"}</td>
-                          <td className="px-4 py-3 text-right font-medium">{formatHours(sub.duration_hours)}</td>
-                          <td className="px-4 py-3">{sub.remarks || "—"}</td>
+                          <td className="px-4 py-3">{sub.remarks || (sub.done ? "—" : "In progress")}</td>
                         </tr>
                       ))}
                     </tbody>
