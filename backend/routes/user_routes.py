@@ -1022,12 +1022,12 @@ async def assign_task(
                     status_code=400,
                     detail=f"These subtasks are already given to another engineer on this project: {listing}",
                 )
-        # The device is collected once per project: if that proof is already
-        # approved, the next engineer can start straight away
-        # (only a real approved collection proof counts: older tasks made
-        # before device proofs existed have no stage and must not skip it)
+        # The device step is skipped only for an engineer who already had his
+        # own collection proof approved on this project. A new engineer on the
+        # project must collect the device and get the proof approved first.
         device_done = bool(siblings) and db.query(models.DeviceProof).filter(
             models.DeviceProof.assignment_id.in_([sib.id for sib in siblings]),
+            models.DeviceProof.engineer_id == engineer_id,
             models.DeviceProof.kind != "return",
             models.DeviceProof.status == "approved",
         ).first() is not None
