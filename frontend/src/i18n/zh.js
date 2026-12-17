@@ -322,6 +322,7 @@ const zh = {
   "Undo": "撤销",
   "Project updated": "项目已更新",
   "You are editing this project. Tasks already assigned on it keep working, also if you change the title.": "您正在编辑此项目。即使更改标题，已分配的任务也会继续正常工作。",
+  "Subtasks": "子任务",
   // ---- deadlines, timer and completion ----
   "{d}d {h}h {m}m": "{d}天 {h}小时 {m}分",
   "{h}h {m}m": "{h}小时 {m}分",

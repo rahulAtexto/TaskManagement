@@ -1893,6 +1893,7 @@ def get_assigned_tasks(
         models.Project.project_id.in_({a.project_id for a in assignments} or {""})).all()}
     clients = {c.client_id: c.client_name for c in db.query(models.Client).filter(
         models.Client.client_id.in_({p.client_id for p in projects.values()} or {0})).all()}
+    subtask_names = {s.id: s.subtask_name for s in db.query(models.SubTask).all()}
 
     result = []
 
@@ -1940,6 +1941,11 @@ def get_assigned_tasks(
             "project_type": proj.project_type if proj else None,
             "service": proj.service if proj else None,
             "client_name": clients.get(proj.client_id) if proj else None,
+            # the subtasks given to this engineer, in order, and whether each is done
+            "subtask_list": [
+                {"id": sid, "name": subtask_names.get(sid, f"Subtask {sid}"), "done": sid in prog["done_ids"]}
+                for sid in sorted(prog["ids"])
+            ],
         })
 
     return result
