@@ -32,6 +32,7 @@ from routes.user_routes import (
     get_db,
     limiter,
     pwd_context,
+    UPLOAD_DIR as USER_UPLOAD_DIR,   # the Documents folder, served at /Documents/
 )
 
 router = APIRouter(prefix="/api", tags=["Workflow"])
@@ -353,6 +354,144 @@ def project_inbox(db: Session = Depends(get_db), current_user=Depends(get_curren
     } for p in projects]
 
 
+def _project_form(db, p):
+    client = db.query(models.Client).filter(models.Client.client_id == p.client_id).first()
+    return {
+        "id": p.id, "project_id": p.project_id, "service": p.service,
+        "project_type": p.project_type, "other_description": p.other_description,
+        "project_date": p.project_date, "start_date": p.start_date, "deadline": p.deadline,
+        "total_days_assigned": p.total_days_assigned,
+        "pickup_type": p.pickup_type, "contact_person": p.contact_person, "phone": p.phone,
+        "address": p.address, "country": p.country, "state": p.state, "city": p.city,
+        "description": p.description,
+        "client_id": p.client_id, "client_name": client.client_name if client else None,
+        "created_by_admin": bool(p.created_by_admin),
+        "documents": tl.documents(p.attachments),
+    }
+
+
+@router.get("/project-inbox/{project_pk}")
+def project_for_edit(project_pk: int, db: Session = Depends(get_db),
+                     current_user=Depends(get_current_user)):
+    """Everything the project form shows, to edit it (Super Admin)."""
+    access.require_role(current_user, SUPERADMIN)
+    p = db.query(models.Project).filter(models.Project.id == project_pk).first()
+    if not p:
+        raise HTTPException(404, "Project not found")
+    return _project_form(db, p)
+
+
+@router.put("/project-inbox/{project_pk}")
+async def update_project(
+    project_pk: int,
+    project_id: str = Form(...),
+    project_type: str = Form(...),
+    service: str = Form(...),
+    client_id: int = Form(...),
+    other_description: Optional[str] = Form(None),
+    project_date: Optional[str] = Form(None),
+    start_date: Optional[str] = Form(None),
+    deadline: Optional[str] = Form(None),
+    total_days_assigned: Optional[str] = Form(None),
+    pickup_type: str = Form(...),
+    contact_person: str = Form(...),
+    phone: str = Form(...),
+    address: Optional[str] = Form(None),
+    country: Optional[str] = Form(None),
+    state: Optional[str] = Form(None),
+    city: Optional[str] = Form(None),
+    description: Optional[str] = Form(None),
+    remove_documents: Optional[str] = Form(None),      # JSON list of stored paths to unlink
+    attachments: list[UploadFile] = File([]),
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """The Super Admin corrects a project (also one a customer made from sign-up)
+    and adds or removes its documents. A changed title is carried over to the
+    tasks already assigned on it, so nothing loses its project."""
+    import json as _json
+    from datetime import date as _date
+    access.require_role(current_user, SUPERADMIN)
+    p = db.query(models.Project).filter(models.Project.id == project_pk).first()
+    if not p:
+        raise HTTPException(404, "Project not found")
+
+    def day(v, label, required=True):
+        if not v:
+            if required:
+                raise HTTPException(400, f"{label} is required")
+            return None
+        try:
+            return _date.fromisoformat(v[:10])
+        except ValueError:
+            raise HTTPException(400, f"{label} is not a valid date")
+
+    title = (project_id or "").strip()
+    service = (service or "").strip()
+    if not title:
+        raise HTTPException(400, "Project Title is required")
+    if not service or len(service) > 100:
+        raise HTTPException(400, "Service number is required (max 100 characters)")
+    if db.query(models.Project).filter(models.Project.service == service, models.Project.id != p.id).first():
+        raise HTTPException(400, "This service number is already used. Please choose another.")
+    if len((phone or "").strip()) > 20:
+        raise HTTPException(400, "Phone number is too long (max 20 characters)")
+    if not db.query(models.Client).filter(models.Client.client_id == client_id).first():
+        raise HTTPException(400, "Please choose a valid customer")
+    if project_type == "other" and not (other_description or "").strip():
+        raise HTTPException(400, "Other description is required")
+    pd, sd, dl = day(project_date, "Project date"), day(start_date, "Start date"), day(deadline, "Deadline")
+    if dl <= sd:
+        raise HTTPException(400, "Deadline must be after start date")
+
+    # documents: unlink the removed ones (files stay on the server), add the new ones
+    try:
+        removed = set(_json.loads(remove_documents)) if remove_documents else set()
+    except ValueError:
+        raise HTTPException(400, "Invalid document list")
+    kept = [x.strip() for x in (p.attachments or "").split(",") if x.strip() and x.strip() not in removed]
+    os.makedirs(USER_UPLOAD_DIR, exist_ok=True)
+    for f in attachments:
+        if f.filename:
+            name = f"{uuid.uuid4()}_{os.path.basename(f.filename)}"
+            path = os.path.join(USER_UPLOAD_DIR, name)
+            with open(path, "wb") as out:
+                out.write(await f.read())
+            kept.append(path)
+
+    old_title = p.project_id
+    if title != old_title:
+        # tasks point at the project by its title
+        db.query(models.TaskAssignment).filter(models.TaskAssignment.project_id == old_title).update(
+            {models.TaskAssignment.project_id: title}, synchronize_session=False)
+    if p.deadline != dl:
+        # the customer's "extended" note is about the customer's own change
+        if p.deadline_original and p.deadline_original == dl:
+            p.deadline_original = None
+
+    p.project_id = title
+    p.service = service
+    p.project_type = project_type
+    p.other_description = other_description if project_type == "other" else None
+    p.project_date, p.start_date, p.deadline = pd, sd, dl
+    p.no_of_days = max((dl - sd).days + 1, 1)
+    try:
+        p.total_days_assigned = int(total_days_assigned) if total_days_assigned else None
+    except ValueError:
+        raise HTTPException(400, "Total days assigned must be a number")
+    p.pickup_type = pickup_type
+    p.contact_person = contact_person.strip()
+    p.phone = phone.strip()
+    p.address = address
+    p.country, p.state, p.city = country or None, state or None, city or None
+    p.description = description
+    p.client_id = client_id
+    p.attachments = ",".join(kept) or None
+    db.commit()
+    db.refresh(p)
+    return {"message": "Project updated", "project": _project_form(db, p)}
+
+
 class MemberAssign(BaseModel):
     member_id: int
 
@@ -659,6 +798,10 @@ def task_overview(task_id: int, db: Session = Depends(get_db), current_user=Depe
         "action": e.action, "detail": e.detail, "by": names.get(e.by_user_id),
         "at": tl._iso(e.created_at),
     } for e in events]
+    # documents for the work: the project's files and the member's files for this task
+    project = db.query(models.Project).filter(models.Project.project_id == task.project_id).first()
+    out["documents"] = tl.documents(project.attachments if project else None)
+    out["task_documents"] = tl.documents(task.additional_attachments)
     return out
 
 

@@ -985,11 +985,11 @@ import List from "@editorjs/list";
 import Paragraph from "@editorjs/paragraph";
 import axios from "axios";
 
-import { CountrySelect } from "react-country-state-city";
+import { CountrySelect, GetCountries } from "react-country-state-city";
 import "react-country-state-city/dist/react-country-state-city.css";
 
 import { usePopup } from "../utils/PopupContext";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { CheckCircle, X, Upload, ChevronDown, ChevronUp, UserPlus } from "lucide-react";
 import NewCustomerModal from "../components/NewCustomerModal";
 
@@ -999,6 +999,15 @@ function ProjectAdd() {
 
   const { showPopup } = usePopup();
   const navigate = useNavigate();
+  // /edit-project/:pk -> the Super Admin edits an existing project (from the Project inbox)
+  const { pk } = useParams();
+  const isEdit = !!pk;
+  const [editReady, setEditReady] = useState(!isEdit);
+  const [existingDocs, setExistingDocs] = useState([]);   // documents already on the project
+  const [removedDocs, setRemovedDocs] = useState([]);     // their stored paths, unlinked on save
+  const [countryKey, setCountryKey] = useState(0);        // remounts the country picker once loaded
+  const originalTitle = useRef("");
+  const initialDescription = useRef(null);
 
   const [form, setForm] = useState({
     project_id: "",
@@ -1123,9 +1132,66 @@ function ProjectAdd() {
 
   useEffect(() => {
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    // editing: the project's own title is not a duplicate
+    if (isEdit && form.project_id.trim() === originalTitle.current) {
+      setExistingProjects([]);
+      setShowExistingDetails(false);
+      return;
+    }
     debounceTimerRef.current = setTimeout(() => checkExistingProject(form.project_id), 600);
     return () => clearTimeout(debounceTimerRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.project_id, checkExistingProject]);
+
+  // Editing: load the project as it was saved and fill the form
+  useEffect(() => {
+    if (!isEdit) return;
+    const load = async () => {
+      try {
+        const res = await axios.get(`${API}/project-inbox/${pk}`, {
+          headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
+        });
+        const p = res.data;
+        let country = p.country ? { name: p.country } : null;
+        if (p.country) {
+          const all = await GetCountries().catch(() => []);
+          const found = all.find((c) => c.name.toLowerCase() === p.country.toLowerCase());
+          if (found) country = found;
+        }
+        originalTitle.current = p.project_id || "";
+        initialDescription.current = p.description || null;
+        setForm((prev) => ({
+          ...prev,
+          client_id: p.client_id ? String(p.client_id) : "",
+          project_id: p.project_id || "",
+          service: p.service || "",
+          project_type: p.project_type || "test",
+          other_description: p.other_description || "",
+          project_date: p.project_date || "",
+          start_date: p.start_date || "",
+          deadline: p.deadline || "",
+          total_days_assigned: p.total_days_assigned ?? "",
+          pickup_type: p.pickup_type || "hand",
+          contact_person: p.contact_person || "",
+          phone: p.phone || "",
+          address: p.address || "",
+          country,
+          state: p.state ? { name: p.state } : null,
+          city: p.city ? { name: p.city } : null,
+          description: p.description || "",
+          attachments: [],
+        }));
+        setExistingDocs(p.documents || []);
+        setCountryKey((k) => k + 1);
+        setEditReady(true);
+      } catch (err) {
+        showPopup(err.response?.data?.detail || "Could not load the project", { type: "error" });
+        navigate("/project-inbox");
+      }
+    };
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pk]);
 
   // Super Admin: load the customers to choose from
   useEffect(() => {
@@ -1137,7 +1203,7 @@ function ProjectAdd() {
   }, []);
 
   // Auto-fill the service number; once the user types their own, keep it
-  const serviceEdited = useRef(false);
+  const serviceEdited = useRef(isEdit);   // editing keeps the project's own number
   useEffect(() => {
     if (serviceEdited.current) return;
     const generate = async () => {
@@ -1147,15 +1213,21 @@ function ProjectAdd() {
     generate();
   }, [form.project_type]);
 
-  // EditorJS - Safe Initialization
+  // EditorJS - Safe Initialization (when editing, after the project is loaded)
   useEffect(() => {
+    if (!editReady) return;
     const initEditor = async () => {
       if (editorRef.current) return;
 
+      let data;
+      if (initialDescription.current) {
+        try { data = JSON.parse(initialDescription.current); } catch { data = undefined; }
+      }
       try {
         const editor = new EditorJS({
           holder: "editorjs",
-          autofocus: true,
+          autofocus: !isEdit,
+          data,
           tools: {
             header: Header,
             list: List,
@@ -1182,7 +1254,8 @@ function ProjectAdd() {
         editorRef.current = null;
       }
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editReady]);
 
   useEffect(() => setIsValid(validateForm()), [form]);
 
@@ -1257,6 +1330,20 @@ function ProjectAdd() {
 
       form.attachments.forEach(file => payload.append("attachments", file));
 
+      if (isEdit) {
+        payload.append("remove_documents", JSON.stringify(removedDocs));
+        await axios.put(`${API}/project-inbox/${pk}`, payload, {
+          headers: {
+            Authorization: `Bearer ${localStorage.getItem("token")}`,
+            "Content-Type": "multipart/form-data"
+          }
+        });
+        showPopup("Project updated", { type: "success" });
+        window.dispatchEvent(new Event('project-created'));
+        navigate("/project-inbox");
+        return;
+      }
+
       await axios.post(`${API}/projects`, payload, {
         headers: {
           Authorization: `Bearer ${localStorage.getItem("token")}`,
@@ -1272,7 +1359,7 @@ window.dispatchEvent(new Event('project-created'));
 
 navigate(isAdmin ? "/project-inbox" : "/project-list");
     } catch (error) {
-      showPopup(error.response?.data?.detail || "Failed to create project.", { type: "error" });
+      showPopup(error.response?.data?.detail || (isEdit ? "Failed to save the project." : "Failed to create project."), { type: "error" });
     } finally {
       setLoading(false);
     }
@@ -1311,7 +1398,7 @@ navigate(isAdmin ? "/project-inbox" : "/project-list");
     <div className="min-h-screen p-6 relative z-10 bg-transparent">
       <div className="max-w-5xl mx-auto space-y-6">
         <div className="bg-gradient-to-r from-blue-600 to-blue-400 text-white rounded-2xl p-6 shadow">
-          <h2 className="text-2xl font-semibold">Create New Project</h2>
+          <h2 className="text-2xl font-semibold">{isEdit ? `Edit Project: ${originalTitle.current}` : "Create New Project"}</h2>
           <p className="text-sm text-blue-50 mt-1">Fields marked with * are required.</p>
         </div>
 
@@ -1348,7 +1435,9 @@ navigate(isAdmin ? "/project-inbox" : "/project-list");
                 Choose an existing customer, or click "New customer" to add one.
               </p>
               <p className="text-xs text-amber-700">
-                You are creating this project for the customer. It will be marked "Created by admin" and go to the Project inbox.
+                {isEdit
+                  ? "You are editing this project. Tasks already assigned on it keep working, also if you change the title."
+                  : 'You are creating this project for the customer. It will be marked "Created by admin" and go to the Project inbox.'}
               </p>
             </div>
           )}
@@ -1440,6 +1529,8 @@ navigate(isAdmin ? "/project-inbox" : "/project-list");
                 onBlur={() => touch("country")}
               >
                 <CountrySelect
+                  key={countryKey}
+                  defaultValue={form.country?.id ? form.country : undefined}
                   onChange={(country) => { setForm({ ...form, country, city: null }); touch("country"); }}
                   placeHolder="Select Country"
                   disabled={loading}
@@ -1517,6 +1608,35 @@ navigate(isAdmin ? "/project-inbox" : "/project-list");
               <input type="file" multiple onChange={handleFileChange} className="hidden" disabled={loading} />
             </label>
 
+            {isEdit && existingDocs.length > 0 && (
+              <div className="mb-4 space-y-2">
+                <p className="text-xs font-medium text-gray-500">Documents already on this project</p>
+                {existingDocs.map((d) => {
+                  const removed = removedDocs.includes(d.path);
+                  return (
+                    <div key={d.path} className={`flex items-center justify-between p-3 rounded-lg border ${removed ? "bg-red-50 border-red-200" : "bg-gray-50"}`}>
+                      <a href={d.url} target="_blank" rel="noreferrer"
+                        className={`text-sm font-medium truncate max-w-xs ${removed ? "line-through text-gray-400" : "text-blue-700 hover:underline"}`}>
+                        📎 {d.name}
+                      </a>
+                      {removed ? (
+                        <button type="button" onClick={() => setRemovedDocs((l) => l.filter((x) => x !== d.path))}
+                          className="text-xs text-blue-600 hover:underline">Undo</button>
+                      ) : (
+                        <button type="button" onClick={() => setRemovedDocs((l) => [...l, d.path])}
+                          title="Remove from this project" className="text-red-500 hover:bg-red-100 p-1.5 rounded-full transition">
+                          <X className="w-5 h-5" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+                {removedDocs.length > 0 && (
+                  <p className="text-xs text-red-600">Crossed-out documents are removed from the project when you save.</p>
+                )}
+              </div>
+            )}
+
             {filePreview.length > 0 && (
               <div className="mt-4 space-y-2">
                 {filePreview.map((file, index) => (
@@ -1544,7 +1664,9 @@ navigate(isAdmin ? "/project-inbox" : "/project-list");
               className={`px-8 py-2.5 rounded-lg text-white transition
                 ${loading ? "bg-blue-400 cursor-not-allowed" : isValid ? "bg-blue-600 hover:bg-blue-700" : "bg-blue-400 hover:bg-blue-500"}`}
             >
-              {loading ? "Creating Project..." : "Create Project"}
+              {isEdit
+                ? (loading ? "Saving..." : "Save changes")
+                : (loading ? "Creating Project..." : "Create Project")}
             </button>
           </div>
         </div>

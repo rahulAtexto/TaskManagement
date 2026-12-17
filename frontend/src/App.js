@@ -164,6 +164,7 @@ function App() {
                 <Route path="/signups" element={<Signups />} />
                 <Route path="/project-inbox" element={<ProjectInbox />} />
                 <Route path="/create-project" element={<AddProjects />} />
+                <Route path="/edit-project/:pk" element={<AddProjects />} />
               </>
             )}
 

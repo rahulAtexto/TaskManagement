@@ -788,11 +788,11 @@ const openFile = (fullPath) => {
     return;
   }
 
-  // remove starting slash if exists
-  const cleanedPath = fullPath.replace(/^\/+/, "");
-
-  // same website the page is on (works on any domain and on localhost)
-  const fileUrl = `${window.location.origin}/${cleanedPath}`;
+  // Files are saved in the Documents folder (served at /Documents/), but the
+  // project keeps the full server path (e.g. D:\\TaskManagement\\Documents\\x.pdf):
+  // open it by its file name.
+  const fileName = fullPath.split(/[/\\]/).pop();
+  const fileUrl = `${window.location.origin}/Documents/${encodeURIComponent(fileName)}`;
 
   window.open(fileUrl, "_blank");
 };

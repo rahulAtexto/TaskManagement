@@ -19,6 +19,8 @@ Timer
   It starts running when the member approves the collection proof.
 """
 from datetime import datetime, timedelta, timezone
+import re
+from urllib.parse import quote
 from decimal import Decimal, ROUND_HALF_UP
 
 from sqlalchemy import func
@@ -392,3 +394,21 @@ def dashboard_week(db, tasks, week=0):
         "total_assigned": sum(r["assigned"] for r in out),
         "total_completed": sum(r["completed"] for r in out),
     }
+
+
+# ───────────────────────── documents ─────────────────────────
+def _doc_name(stored):
+    """'d4c1…-uuid_report.pdf' -> 'report.pdf' (files are saved with a unique prefix)."""
+    base = re.split(r"[\\/]", stored or "")[-1]
+    m = re.match(r"^[0-9a-fA-F-]{36}_(.+)$", base)
+    return m.group(1) if m else base
+
+
+def documents(stored_list):
+    """Comma-separated stored file paths -> [{name, url, path}] for the page.
+    Files live in the Documents folder, which is served at /Documents/."""
+    out = []
+    for p in [x.strip() for x in (stored_list or "").split(",") if x.strip()]:
+        base = re.split(r"[\\/]", p)[-1]
+        out.append({"name": _doc_name(p), "url": f"/Documents/{quote(base)}", "path": p})
+    return out
