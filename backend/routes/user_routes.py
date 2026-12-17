@@ -1888,9 +1888,16 @@ def get_assigned_tasks(
 
     assignments = access.assignments_query(db, current_user).all()
 
+    # project type and customer name for each task (looked up once)
+    projects = {p.project_id: p for p in db.query(models.Project).filter(
+        models.Project.project_id.in_({a.project_id for a in assignments} or {""})).all()}
+    clients = {c.client_id: c.client_name for c in db.query(models.Client).filter(
+        models.Client.client_id.in_({p.client_id for p in projects.values()} or {0})).all()}
+
     result = []
 
     for a in assignments:
+        proj = projects.get(a.project_id)
         prog = tl.progress(db, a)
         total_subtasks = prog["total_subtasks"]
         completed_subtasks = prog["completed_subtasks"]
@@ -1930,6 +1937,9 @@ def get_assigned_tasks(
             "customer_deadline_was": tl.customer_deadline_was(db, a.project_id),
             "timer": tl.timer_info(a),
             "assigned_at": tl._iso(tl.assigned_at(db, a)),
+            "project_type": proj.project_type if proj else None,
+            "service": proj.service if proj else None,
+            "client_name": clients.get(proj.client_id) if proj else None,
         })
 
     return result
