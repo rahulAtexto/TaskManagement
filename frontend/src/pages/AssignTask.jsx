@@ -974,7 +974,8 @@ useEffect(() => {
       : [];
     return paths.map(path => ({
       originalPath: path,
-      filename: path.split(/[/\\]/).pop() || "Attachment"
+      // saved as "<unique code>_<name>": show just the name
+      filename: (path.split(/[/\\]/).pop() || "Attachment").replace(/^[0-9a-fA-F-]{36}_/, "")
     }));
   }, [project?.attachments]);
 
