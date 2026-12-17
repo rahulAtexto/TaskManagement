@@ -1111,6 +1111,7 @@ import axios from "axios";
 import { useParams, useNavigate } from "react-router-dom";
 import { sendLocation, useLocationPings } from "../utils/location";
 import { TimerBadge, CustomerDeadline, WorkStatusBadge } from "../components/TaskTimer";
+import { formatHours } from "../utils/duration";
 
 const BASE_URL = "/api";
 
@@ -1338,14 +1339,28 @@ const PerformTask = () => {
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
               <h1 className="text-3xl font-semibold text-gray-900">
-                #{taskBasic?.project_id || taskId}
+                {taskBasic?.project_id || `#${taskId}`}
               </h1>
               <p className="text-gray-500 mt-1">Engineer: {taskBasic?.engineer_name || "—"}</p>
               {overview && (
                 <div className="flex flex-wrap items-center gap-3 mt-3">
                   <WorkStatusBadge status={workStatus} />
                   <TimerBadge timer={overview.timer} />
-                  <CustomerDeadline date={overview.customer_deadline} />
+                  <CustomerDeadline date={overview.customer_deadline} was={overview.customer_deadline_was} />
+                </div>
+              )}
+              {/* documents for the work: the project's files and the member's files for this task */}
+              {overview && (overview.documents?.length > 0 || overview.task_documents?.length > 0) && (
+                <div className="mt-4 bg-blue-50 border border-blue-200 rounded-xl p-4">
+                  <p className="text-sm font-semibold text-blue-900 mb-2">📂 Project documents</p>
+                  <div className="flex flex-wrap gap-2">
+                    {[...(overview.documents || []), ...(overview.task_documents || [])].map((d, i) => (
+                      <a key={d.url + i} href={d.url} target="_blank" rel="noreferrer" download={d.name}
+                        className="inline-flex items-center gap-1.5 bg-white border border-blue-200 hover:bg-blue-100 text-blue-700 px-3 py-1.5 rounded-lg text-sm">
+                        📎 {d.name}
+                      </a>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
@@ -1541,7 +1556,7 @@ const PerformTask = () => {
                         {new Date(log.end_time).toLocaleString()}
                       </td>
                       <td className="px-6 py-4 text-sm font-medium">
-                        {log.duration_hours ? `${log.duration_hours} hrs` : "—"}
+                        {log.duration_hours ? formatHours(log.duration_hours) : "—"}
                       </td>
                       <td className="px-6 py-4 text-sm text-gray-700 break-all">
                         {log.remarks || "—"}

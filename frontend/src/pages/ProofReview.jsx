@@ -3,6 +3,7 @@ import axios from "axios";
 import { useT, useI18n } from "../i18n";
 import { authHeaders, errorText } from "../utils/auth";
 import AuthImage from "../components/AuthImage";
+import LocationMap from "../components/LocationMap";
 
 /** Member: check device-collection proof, then approve or reject. (The time limit is set with the timer.) */
 export default function ProofReview() {
@@ -75,13 +76,11 @@ export default function ProofReview() {
                 {t("Engineer")}: {p.engineer_name} · {new Date(p.captured_at + "Z").toLocaleString(lang === "zh" ? "zh-CN" : undefined)}
               </p>
             </div>
-            {p.latitude != null && (
-              <a className="text-sm text-blue-600" target="_blank" rel="noreferrer"
-                href={`https://www.openstreetmap.org/?mlat=${p.latitude}&mlon=${p.longitude}#map=16/${p.latitude}/${p.longitude}`}>
-                📍 {p.latitude.toFixed(5)}, {p.longitude.toFixed(5)} {p.accuracy_m ? `(±${Math.round(p.accuracy_m)} m)` : ""}
-              </a>
-            )}
           </div>
+
+          {p.latitude != null && (
+            <LocationMap latitude={p.latitude} longitude={p.longitude} accuracy={p.accuracy_m} />
+          )}
 
           <div className="grid sm:grid-cols-3 gap-3">
             {[["device_photo", "Device photo"], ["selfie", "Engineer selfie"], ["signature", "Signature"]].map(([k, label]) => (

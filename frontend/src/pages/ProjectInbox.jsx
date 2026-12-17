@@ -3,10 +3,12 @@ import axios from "axios";
 import { useT } from "../i18n";
 import { authHeaders, errorText } from "../utils/auth";
 import AdminTag from "../components/AdminTag";
+import { useNavigate } from "react-router-dom";
 
 /** Super Admin: every customer project, and which Tionix member handles it. */
 export default function ProjectInbox() {
   const t = useT();
+  const navigate = useNavigate();
   const [rows, setRows] = useState([]);
   const [members, setMembers] = useState([]);
   const [pick, setPick] = useState({});
@@ -70,7 +72,7 @@ export default function ProjectInbox() {
         <table className="w-full text-sm">
           <thead className="bg-gray-50 text-left text-gray-500">
             <tr>
-              <th className="px-4 py-3">{t("Project ID")}</th>
+              <th className="px-4 py-3">{t("Project Title")}</th>
               <th className="px-4 py-3">{t("Customer")}</th>
               <th className="px-4 py-3">{t("Type")}</th>
               <th className="px-4 py-3">{t("Place")}</th>
@@ -100,10 +102,14 @@ export default function ProjectInbox() {
                     {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                   </select>
                 </td>
-                <td className="px-4 py-3 text-right">
+                <td className="px-4 py-3 text-right whitespace-nowrap">
                   <button onClick={() => give(r)} disabled={!(pick[r.id] || r.member_id)}
                     className="px-3 py-1.5 rounded-lg bg-blue-600 disabled:bg-blue-300 text-white text-xs font-semibold">
                     {r.member_id ? t("Save") : t("Give to member")}
+                  </button>
+                  <button onClick={() => navigate(`/edit-project/${r.id}`)}
+                    className="ml-2 px-3 py-1.5 rounded-lg border border-blue-300 text-blue-700 hover:bg-blue-50 text-xs font-semibold">
+                    ✏️ {t("Edit")}
                   </button>
                 </td>
               </tr>

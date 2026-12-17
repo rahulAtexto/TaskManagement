@@ -110,7 +110,7 @@ function TaskManageList() {
                 <thead className="bg-blue-50">
                   <tr>
                     <th className="px-6 py-4 text-left">#</th>
-                    <th className="px-6 py-4 text-left">Project ID</th>
+                    <th className="px-6 py-4 text-left">Project Title</th>
                     <th className="px-6 py-4 text-left">Engineer</th>
                     <th className="px-6 py-4 text-left">Project Type</th>
                     <th className="px-6 py-4 text-left">Rate</th>
@@ -124,7 +124,7 @@ function TaskManageList() {
                     notStartedTasks.map((task, index) => (
                       <tr key={task.id} className="border-t hover:bg-blue-50/40">
                         <td className="px-6 py-4">{index + 1}</td>
-                        <td className="px-6 py-4 font-medium">#{task.project_id}</td>
+                        <td className="px-6 py-4 font-medium">{task.project_id}</td>
                         <td className="px-6 py-4 font-medium">{task.engineer_name}</td>
                         <td className="px-6 py-4">{task.project_type || "-"}</td>
                         <td className="px-6 py-4">₹ {task.test_rate || 0}</td>
@@ -150,7 +150,7 @@ function TaskManageList() {
                 <thead className="bg-blue-50">
                   <tr>
                     <th className="px-6 py-4 text-left">#</th>
-                    <th className="px-6 py-4 text-left">Project ID</th>
+                    <th className="px-6 py-4 text-left">Project Title</th>
                     <th className="px-6 py-4 text-left">Engineer</th>
                     <th className="px-6 py-4 text-left">Project Type</th>
                     <th className="px-6 py-4 text-left">Rate</th>
@@ -164,7 +164,7 @@ function TaskManageList() {
                     inProgressTasks.map((task, index) => (
                       <tr key={task.id} className="border-t hover:bg-blue-50/40">
                         <td className="px-6 py-4">{index + 1}</td>
-                        <td className="px-6 py-4 font-medium">#{task.project_id}</td>
+                        <td className="px-6 py-4 font-medium">{task.project_id}</td>
                         <td className="px-6 py-4 font-medium">{task.engineer_name}</td>
                         <td className="px-6 py-4">{task.project_type || "-"}</td>
                         <td className="px-6 py-4">₹ {task.test_rate || 0}</td>
@@ -190,7 +190,7 @@ function TaskManageList() {
                 <thead className="bg-blue-50">
                   <tr>
                     <th className="px-6 py-4 text-left">#</th>
-                    <th className="px-6 py-4 text-left">Project ID</th>
+                    <th className="px-6 py-4 text-left">Project Title</th>
                     <th className="px-6 py-4 text-left">Engineer</th>
                     <th className="px-6 py-4 text-left">Project Type</th>
                     <th className="px-6 py-4 text-left">Rate</th>
@@ -204,7 +204,7 @@ function TaskManageList() {
                     completedTasks.map((task, index) => (
                       <tr key={task.id} className="border-t hover:bg-blue-50/40">
                         <td className="px-6 py-4">{index + 1}</td>
-                        <td className="px-6 py-4 font-medium">#{task.project_id}</td>
+                        <td className="px-6 py-4 font-medium">{task.project_id}</td>
                         <td className="px-6 py-4 font-medium">{task.engineer_name}</td>
                         <td className="px-6 py-4">{task.project_type || "-"}</td>
                         <td className="px-6 py-4">₹ {task.test_rate || 0}</td>

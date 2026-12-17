@@ -148,6 +148,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
 import TopBar from "../components/TopBar";
+import WeekCharts from "../components/WeekCharts";
 import { useT, STAGE_LABELS } from "../i18n";
 import { TimerBadge, CustomerDeadline, WorkStatusBadge, secondsLeft } from "../components/TaskTimer";
 
@@ -307,6 +308,9 @@ const EngineerDashboard = () => {
           </div>
         </div>
 
+        {/* His own work this week: hover a day for the details */}
+        <WeekCharts engineer />
+
         {/* Quick Actions */}
         <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm">
           <h2 className="font-semibold text-lg mb-4 text-gray-800">Quick Actions</h2>
@@ -360,7 +364,7 @@ const EngineerDashboard = () => {
                   <div className="p-6">
                     <div className="flex justify-between items-start mb-5">
                       <div>
-                        <h3 className="font-semibold text-2xl text-gray-900">#{task.project_id}</h3>
+                        <h3 className="font-semibold text-2xl text-gray-900">{task.project_id}</h3>
                         <p className="text-sm text-gray-500 mt-1 line-clamp-1">
                           {task.project_name || "Project Task"}
                         </p>
@@ -383,7 +387,7 @@ const EngineerDashboard = () => {
                         <TimerBadge timer={task.timer} />
                       </div>
                       <div>
-                        <CustomerDeadline date={task.customer_deadline} />
+                        <CustomerDeadline date={task.customer_deadline} was={task.customer_deadline_was} />
                       </div>
                       {task.total_subtasks > 0 && (
                         <div className="flex justify-between">

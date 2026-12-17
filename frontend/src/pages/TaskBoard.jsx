@@ -14,6 +14,7 @@ const ACTION_LABELS = {
   completed: "Engineer marked completed",
   rework: "Sent back for rework",
   accepted: "Accepted as completed",
+  deadline_extended: "Deadline extended by customer",
 };
 
 /**
@@ -29,7 +30,11 @@ export default function TaskBoard() {
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
-  const [filter, setFilter] = useState("all");
+  // ?filter=review opens straight on "Waiting for review" (link from the dashboard)
+  const [filter, setFilter] = useState(() => {
+    const f = new URLSearchParams(window.location.search).get("filter");
+    return ["all", "review", "late", "active", "completed"].includes(f) ? f : "all";
+  });
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState({});      // task id → history list
   const [forms, setForms] = useState({});    // task id → {amount, unit, endAt, note, redo:[ids]}
@@ -178,7 +183,7 @@ export default function TaskBoard() {
                   {t("Engineer")}: {task.engineer_name || "-"}
                   {task.member_name && <> · {t("Tionix member")}: {task.member_name}</>}
                 </p>
-                <CustomerDeadline date={task.customer_deadline} />
+                <CustomerDeadline date={task.customer_deadline} was={task.customer_deadline_was} />
               </div>
               <div className="flex flex-col items-end gap-2">
                 <WorkStatusBadge status={task.work_status} />
@@ -200,9 +205,10 @@ export default function TaskBoard() {
                   {ts === "paused" && (
                     <button onClick={() => timer(task, "resume")} className={`${btn} bg-emerald-600 text-white`}>{t("Resume timer")}</button>
                   )}
-                  <input type="number" min="0" step="0.5" className={`${input} w-24`} placeholder={t("e.g. 8")}
+                  <input type="number" min="0" step="any" className={`${input} w-24`} placeholder={t("e.g. 8")}
                     value={fo.amount} onChange={(e) => setF(task.id, "amount", e.target.value)} />
                   <select className={input} value={fo.unit} onChange={(e) => setF(task.id, "unit", e.target.value)}>
+                    <option value="minutes">{t("Minutes")}</option>
                     <option value="hours">{t("Hours")}</option>
                     <option value="days">{t("Days")}</option>
                   </select>

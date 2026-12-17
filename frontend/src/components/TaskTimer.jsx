@@ -3,7 +3,8 @@
   Used by the Deadlines & Reviews page, the engineer's dashboard and the task screen.
 
   The server sends the timer as:
-    { status: "running" | "paused" | "done", end: "…Z", remaining_seconds, overdue }
+    { status: "running" | "paused" | "waiting" | "done", end: "…Z", remaining_seconds, overdue }
+  "waiting": the time limit starts only when the device-collection proof is approved.
 */
 import { useEffect, useState } from "react";
 import { useT, useI18n } from "../i18n";
@@ -52,6 +53,9 @@ export function TimerBadge({ timer, className = "" }) {
   if (timer.status === "done") {
     cls = "bg-gray-100 text-gray-600 border-gray-200";
     text = t("Timer stopped");
+  } else if (timer.status === "waiting") {
+    cls = "bg-sky-50 text-sky-700 border-sky-200";
+    text = t("{x} · starts after device proof is approved", { x: fmt(left) });
   } else if (left < 0) {
     cls = "bg-red-50 text-red-700 border-red-200";
     text = t("Overdue by {x}", { x: fmt(left) });
@@ -70,7 +74,7 @@ export function TimerBadge({ timer, className = "" }) {
 }
 
 /** The customer's deadline, red once it has passed. */
-export function CustomerDeadline({ date, className = "" }) {
+export function CustomerDeadline({ date, was, className = "" }) {
   const t = useT();
   const { lang } = useI18n();
   if (!date) return <span className={`text-sm text-gray-400 ${className}`}>{t("No customer deadline")}</span>;
@@ -80,6 +84,13 @@ export function CustomerDeadline({ date, className = "" }) {
     <span className={`text-sm ${late ? "text-red-600 font-semibold" : "text-gray-700"} ${className}`}>
       {t("Customer deadline: {date}", { date: d.toLocaleDateString(lang === "zh" ? "zh-CN" : undefined) })}
       {late && ` · ${t("passed")}`}
+      {was && (
+        <span className="block text-xs font-semibold text-amber-700">
+          {t("Extended by customer (was {date})", {
+            date: new Date(was + "T00:00:00").toLocaleDateString(lang === "zh" ? "zh-CN" : undefined),
+          })}
+        </span>
+      )}
     </span>
   );
 }

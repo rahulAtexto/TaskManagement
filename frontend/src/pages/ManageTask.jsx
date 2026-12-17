@@ -1155,6 +1155,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
+import { formatHours } from "../utils/duration";
 
 const BASE_URL = "/api";
 
@@ -1291,9 +1292,7 @@ const dropdownRef = useRef(null);
   const calculateDuration = (start, end) => {
     if (!start || !end) return "—";
     const diff = new Date(end) - new Date(start);
-    const minutes = Math.floor(diff / 60000);
-    const hours = Math.floor(minutes / 60);
-    return hours > 0 ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
+    return formatHours(diff / 3600000);
   };
 
   const renderRemark = (remark) => remark ? <span className="break-words">{remark}</span> : <span className="text-gray-400">—</span>;
@@ -1369,6 +1368,11 @@ const dropdownRef = useRef(null);
               <span className="text-xs text-gray-500 mt-0.5">
                 Engineer: {t.engineer_name || "—"}
               </span>
+              {t.subtask_list?.length > 0 && (
+                <span className="text-xs text-gray-500 mt-0.5">
+                  Subtasks: {t.subtask_list.map((s) => s.name).join(", ")}
+                </span>
+              )}
             </div>
 
             <span className="text-xs bg-green-100 text-green-700 px-2 py-1 rounded-full">
@@ -1401,7 +1405,7 @@ const dropdownRef = useRef(null);
                 {showProjectDetails && (
                   <div className="p-6 grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
                     {[
-                      ["Project ID", project.project_id],
+                      ["Project Title", project.project_id],
                       ["Type", project.project_type],
                       ["Country", project.country || "—"],
                       ["State", project.state || "—"],
@@ -1418,6 +1422,30 @@ const dropdownRef = useRef(null);
                 )}
               </div>
             )}
+
+            {/* The subtasks given to this engineer */}
+            {(() => {
+              const list = tasks.find((x) => String(x.id) === String(selectedTaskId))?.subtask_list || [];
+              if (list.length === 0) return null;
+              const done = list.filter((s) => s.done).length;
+              return (
+                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+                  <div className="flex justify-between items-center mb-3">
+                    <h3 className="font-semibold text-gray-800">Subtasks</h3>
+                    <span className="text-sm text-gray-500">{done} of {list.length} done</span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {list.map((s) => (
+                      <span key={s.id}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm border ${
+                          s.done ? "bg-emerald-50 border-emerald-200 text-emerald-700" : "bg-gray-50 border-gray-200 text-gray-700"}`}>
+                        {s.done ? "✓" : "○"} {s.name}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Compact Action Buttons */}
             <div className="flex gap-3">

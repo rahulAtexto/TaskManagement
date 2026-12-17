@@ -14,8 +14,16 @@ Timer
   The member sets a time limit when assigning, and can pause, resume, give
   more time or set a new end. Times are stored in UTC. While paused, the time
   left is kept in timer_remaining_s.
+  While the engineer still has to collect the device (stage is not approved),
+  the timer waits ("waiting") with its full time kept in timer_remaining_s.
+  It starts running when the member approves the collection proof.
 """
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+import re
+from urllib.parse import quote
+from decimal import Decimal, ROUND_HALF_UP
+
+from sqlalchemy import func
 
 import models
 
@@ -105,6 +113,89 @@ def work_status(db, task, prog=None):
     return "in_progress" if (started or prog["completed_subtasks"]) else "not_started"
 
 
+def is_open(db, task):
+    """True while the engineer is still on this task: from assignment until
+    he presses "I have completed" (or all his subtasks are done and none is
+    running). If the member sends it back for rework, it is open again."""
+    if task.completion_status in (SUBMITTED, ACCEPTED):
+        return False
+    prog = progress(db, task)
+    if prog["is_completed"]:
+        return False
+    if prog["all_subtasks_done"] and running_subtask(db, task.id) is None:
+        return False
+    return True
+
+
+def busy_engineers(db, exclude_task_id=None):
+    """{engineer_id: project_id} for engineers who still have an open task."""
+    busy = {}
+    q = db.query(models.TaskAssignment).filter(
+        (models.TaskAssignment.completion_status.is_(None))
+        | (models.TaskAssignment.completion_status != ACCEPTED)
+    )
+    for t in q.order_by(models.TaskAssignment.id):
+        if t.engineer_id is None or t.id == exclude_task_id or t.engineer_id in busy:
+            continue
+        if is_open(db, t):
+            busy[t.engineer_id] = t.project_id
+    return busy
+
+
+# ───────────────────────── project status ─────────────────────────
+def project_status(db, tasks):
+    """Status of a whole project from its engineers' tasks.
+
+    not_assigned   - no engineer yet
+    in_progress    - someone is still working (or doing rework)
+    waiting_review - every engineer pressed "I have completed"; the member
+                     (or the admin) still has to accept
+    completed      - all the work is accepted
+    Customers never see waiting_review: for them it is still in progress.
+    """
+    if not tasks:
+        return {"status": "not_assigned", "is_completed": False, "waiting_review": 0, "tasks": 0}
+    done = waiting = 0
+    for t in tasks:
+        prog = progress(db, t)
+        if prog["is_completed"]:
+            done += 1
+        elif t.completion_status == SUBMITTED:
+            waiting += 1
+    if done == len(tasks):
+        status = "completed"
+    elif done + waiting == len(tasks):
+        status = "waiting_review"
+    else:
+        status = "in_progress"
+    return {"status": status, "is_completed": status == "completed",
+            "waiting_review": waiting, "tasks": len(tasks)}
+
+
+def tasks_by_project(db, project_ids):
+    out = {pid: [] for pid in project_ids}
+    if project_ids:
+        for t in db.query(models.TaskAssignment).filter(models.TaskAssignment.project_id.in_(list(project_ids))):
+            out.setdefault(t.project_id, []).append(t)
+    return out
+
+
+# ───────────────────────── billing ─────────────────────────
+HOURS_PER_DAY = 8
+
+
+def billed_days(hours):
+    """Days charged for the hours worked: an 8-hour day, exact (6 h = 0.75 day)."""
+    return round((hours or 0) / HOURS_PER_DAY, 4)
+
+
+def amount(hours, rate_per_day):
+    """Money for the hours worked, from the exact hours (not the rounded days),
+    rounded to paise the usual way (0.005 goes up)."""
+    value = Decimal(str(hours or 0)) / HOURS_PER_DAY * Decimal(str(rate_per_day or 0))
+    return float(value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
 # ───────────────────────── timer ─────────────────────────
 def _iso(dt):
     return dt.isoformat() + "Z" if dt else None
@@ -116,7 +207,7 @@ def timer_info(task):
     if not status:
         return None
     now = datetime.utcnow()
-    if status in ("paused", "done"):
+    if status in ("paused", "done", "waiting"):
         remaining = task.timer_remaining_s or 0
     else:
         remaining = int((task.timeline_end - now).total_seconds()) if task.timeline_end else 0
@@ -132,19 +223,38 @@ def timer_info(task):
 def duration(amount, unit):
     if amount is None or amount <= 0:
         raise ValueError("Time must be more than 0")
+    if unit == "minutes":
+        return timedelta(minutes=amount)
     if unit == "hours":
         return timedelta(hours=amount)
     if unit == "days":
         return timedelta(days=amount)
-    raise ValueError("Unit must be hours or days")
+    raise ValueError("Unit must be minutes, hours or days")
+
+
+def device_pending(task):
+    """True while the engineer must still collect the device (proof not approved)."""
+    return (task.stage or "approved") != "approved"
 
 
 def start_timer(task, delta):
+    if device_pending(task):
+        task.timeline_start = None
+        task.timeline_end = None
+        task.timer_status = "waiting"
+        task.timer_remaining_s = int(delta.total_seconds())
+        return
     now = datetime.utcnow()
     task.timeline_start = now
     task.timeline_end = now + delta
     task.timer_status = "running"
     task.timer_remaining_s = None
+
+
+def release_timer(task):
+    """The collection proof was approved: a waiting timer starts counting now."""
+    if task.timer_status == "waiting":
+        start_timer(task, timedelta(seconds=max(task.timer_remaining_s or 0, 0)))
 
 
 def freeze_timer(task, status):
@@ -155,10 +265,14 @@ def freeze_timer(task, status):
 
 
 def describe_delta(delta):
-    hours = delta.total_seconds() / 3600
-    if hours >= 24 and hours % 24 == 0:
-        return f"{int(hours // 24)} day(s)"
-    return f"{hours:g} hour(s)"
+    """How much time, for the history: "2 day(s)", "1 h 30 min", "45 min"."""
+    minutes = round(delta.total_seconds() / 60)
+    if minutes >= 24 * 60 and minutes % (24 * 60) == 0:
+        return f"{minutes // (24 * 60)} day(s)"
+    h, m = divmod(minutes, 60)
+    if h and m:
+        return f"{h} h {m} min"
+    return f"{h} h" if h else f"{m} min"
 
 
 # ───────────────────────── history ─────────────────────────
@@ -172,3 +286,129 @@ def log(db, task, action, user=None, detail=None):
 def customer_deadline(db, project_id):
     project = db.query(models.Project).filter(models.Project.project_id == project_id).first()
     return project.deadline.isoformat() if project and project.deadline else None
+
+
+def customer_deadline_was(db, project_id):
+    """The first deadline, when the customer has extended it (else None)."""
+    project = db.query(models.Project).filter(models.Project.project_id == project_id).first()
+    if project and project.deadline_original and project.deadline_original != project.deadline:
+        return project.deadline_original.isoformat()
+    return None
+
+
+# ───────────────────────── dashboards ─────────────────────────
+# Subtask start/end times are saved in the server's local time (datetime.now()),
+# other times in UTC. The charts use the server's local time for both.
+def _local(dt_utc):
+    if not dt_utc:
+        return None
+    return dt_utc.replace(tzinfo=timezone.utc).astimezone().replace(tzinfo=None)
+
+
+def assigned_at(db, task):
+    """When the task was assigned (UTC); old rows fall back to the first work."""
+    if task.created_at:
+        return task.created_at
+    if task.timeline_start:
+        return task.timeline_start
+    first = db.query(models.ProjectExecution).filter(
+        models.ProjectExecution.task_assignment_id == task.id
+    ).order_by(models.ProjectExecution.start_time).first()
+    return first.start_time if first else None
+
+
+def finished_at_local(db, task, prog=None):
+    """When the task counted as completed, in local time (None if not completed)."""
+    prog = prog or progress(db, task)
+    if not prog["is_completed"]:
+        return None
+    ev = db.query(models.TaskEvent).filter(
+        models.TaskEvent.assignment_id == task.id, models.TaskEvent.action == "accepted"
+    ).order_by(models.TaskEvent.id.desc()).first()
+    if ev:
+        return _local(ev.created_at)
+    if task.completed_at:
+        return _local(task.completed_at)
+    last = db.query(func.max(models.ProjectSubtaskExecution.subtask_end_time)).join(
+        models.ProjectExecution,
+        models.ProjectExecution.execution_id == models.ProjectSubtaskExecution.execution_id,
+    ).filter(models.ProjectExecution.task_assignment_id == task.id).scalar()
+    return last
+
+
+def dashboard_week(db, tasks, week=0):
+    """Mon–Sun of this week (week=0) or an earlier one (week=-1, -2 …):
+    time worked per day (and per engineer), tasks assigned and completed."""
+    now = datetime.now()
+    monday = (now - timedelta(days=now.weekday())).date() + timedelta(weeks=week)
+    days = [monday + timedelta(days=i) for i in range(7)]
+    rows = {d: {"date": d.isoformat(), "label": d.strftime("%a"), "hours": 0.0,
+                "engineers": {}, "subtasks": 0,
+                "assigned": 0, "completed": 0,
+                "assigned_projects": [], "completed_projects": []} for d in days}
+
+    task_ids = [t.id for t in tasks]
+    by_id = {t.id: t for t in tasks}
+    if task_ids:
+        q = db.query(models.ProjectSubtaskExecution, models.ProjectExecution.task_assignment_id).join(
+            models.ProjectExecution,
+            models.ProjectExecution.execution_id == models.ProjectSubtaskExecution.execution_id,
+        ).filter(models.ProjectExecution.task_assignment_id.in_(task_ids))
+        for se, tid in q:
+            if not se.subtask_start_time:
+                continue
+            day = se.subtask_start_time.date()
+            if day not in rows:
+                continue
+            end = se.subtask_end_time or now            # still running: count up to now
+            h = max((end - se.subtask_start_time).total_seconds(), 0) / 3600
+            r = rows[day]
+            r["hours"] += h
+            r["subtasks"] += 1
+            name = by_id[tid].engineer_name or "Engineer"
+            r["engineers"][name] = r["engineers"].get(name, 0) + h
+
+    for t in tasks:
+        a = _local(assigned_at(db, t))
+        if a and a.date() in rows:
+            rows[a.date()]["assigned"] += 1
+            rows[a.date()]["assigned_projects"].append(t.project_id)
+        f = finished_at_local(db, t)
+        if f and f.date() in rows:
+            rows[f.date()]["completed"] += 1
+            rows[f.date()]["completed_projects"].append(t.project_id)
+
+    out = []
+    for d in days:
+        r = rows[d]
+        r["hours"] = round(r["hours"], 4)
+        r["engineers"] = sorted(
+            ({"name": n, "hours": round(h, 4)} for n, h in r["engineers"].items()),
+            key=lambda x: -x["hours"])
+        out.append(r)
+    return {
+        "week_start": monday.isoformat(),
+        "week_end": days[-1].isoformat(),
+        "days": out,
+        "total_hours": round(sum(r["hours"] for r in out), 4),
+        "total_assigned": sum(r["assigned"] for r in out),
+        "total_completed": sum(r["completed"] for r in out),
+    }
+
+
+# ───────────────────────── documents ─────────────────────────
+def _doc_name(stored):
+    """'d4c1…-uuid_report.pdf' -> 'report.pdf' (files are saved with a unique prefix)."""
+    base = re.split(r"[\\/]", stored or "")[-1]
+    m = re.match(r"^[0-9a-fA-F-]{36}_(.+)$", base)
+    return m.group(1) if m else base
+
+
+def documents(stored_list):
+    """Comma-separated stored file paths -> [{name, url, path}] for the page.
+    Files live in the Documents folder, which is served at /Documents/."""
+    out = []
+    for p in [x.strip() for x in (stored_list or "").split(",") if x.strip()]:
+        base = re.split(r"[\\/]", p)[-1]
+        out.append({"name": _doc_name(p), "url": f"/Documents/{quote(base)}", "path": p})
+    return out

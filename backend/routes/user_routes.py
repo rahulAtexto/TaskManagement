@@ -1,4 +1,5 @@
 import uuid
+from pydantic import BaseModel
 
 from fastapi import APIRouter, Depends, HTTPException, status, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -795,7 +796,65 @@ def get_client_projects(
         .filter(models.Project.client_id == current_user.client_id)\
         .order_by(models.Project.id.desc()).all()
 
-    return projects
+    # The customer sees "completed" only once Tionix has accepted all the work;
+    # work waiting for Tionix's check (or sent back for rework) is in progress.
+    by_project = tl.tasks_by_project(db, {p.project_id for p in projects})
+    result = []
+    for p in projects:
+        row = {c.name: getattr(p, c.name) for c in p.__table__.columns}
+        st = tl.project_status(db, by_project.get(p.project_id, []))
+        status = "in_progress" if st["status"] == "waiting_review" else st["status"]
+        row.update({
+            "status": status, "is_completed": status == "completed",
+            "deadline_was": p.deadline_original if p.deadline_original and p.deadline_original != p.deadline else None,
+        })
+        result.append(row)
+    return result
+
+
+class DeadlineExtension(BaseModel):
+    deadline: date
+
+
+@router.post("/client-projects/{project_id:path}/extend-deadline")
+def extend_project_deadline(
+    project_id: str,
+    body: DeadlineExtension,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """The customer gives the project more time. It applies at once; Tionix
+    sees the new date with the old one next to it."""
+    if not hasattr(current_user, "client_id") or not current_user.client_id:
+        raise HTTPException(status_code=403, detail="Only the customer can extend the deadline")
+    project = db.query(models.Project).filter(
+        models.Project.project_id == project_id,
+        models.Project.client_id == current_user.client_id,
+    ).first()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+    tasks = db.query(models.TaskAssignment).filter(models.TaskAssignment.project_id == project_id).all()
+    if tasks and tl.project_status(db, tasks)["is_completed"]:
+        raise HTTPException(status_code=400, detail="This project is already completed")
+    new = body.deadline
+    if new < date.today():
+        raise HTTPException(status_code=400, detail="The new deadline cannot be in the past")
+    if project.deadline and new <= project.deadline:
+        raise HTTPException(status_code=400, detail="The new deadline must be later than the current one")
+    old = project.deadline
+    if project.deadline_original is None:
+        project.deadline_original = old
+    project.deadline = new
+    project.deadline_extended_at = datetime.utcnow()
+    for t in tasks:
+        tl.log(db, t, "deadline_extended", current_user,
+               f"{old.isoformat() if old else '-'} -> {new.isoformat()}")
+    db.commit()
+    return {
+        "message": "Deadline extended",
+        "deadline": project.deadline.isoformat(),
+        "deadline_was": project.deadline_original.isoformat() if project.deadline_original else None,
+    }
 
 
 
@@ -978,13 +1037,49 @@ async def assign_task(
         else:
             member_id = current_user.id
 
-        # Check if already assigned
-        existing = db.query(models.TaskAssignment).filter(
-            models.TaskAssignment.project_id == project_id
-        ).first()
+        # An engineer works on one task at a time: busy until he presses "I have completed"
+        busy_on = tl.busy_engineers(db).get(engineer.id)
+        if busy_on is not None:
+            raise HTTPException(
+                status_code=400,
+                detail=f"{engineer.name} is still working on project {busy_on}. "
+                       "You can assign this engineer again after they press 'I have completed'.",
+            )
 
-        if existing:
-            raise HTTPException(status_code=400, detail="Project is already assigned")
+        # One project can be split between engineers, but each subtask goes to one engineer
+        siblings = db.query(models.TaskAssignment).filter(
+            models.TaskAssignment.project_id == project_id
+        ).all()
+        wanted_ids = []
+        if subtask_ids:
+            try:
+                wanted_ids = [int(x) for x in json.loads(subtask_ids)]
+            except Exception:
+                raise HTTPException(status_code=400, detail="Invalid subtask list")
+        if siblings:
+            if not wanted_ids:
+                raise HTTPException(status_code=400, detail="Please choose the subtasks for this engineer")
+            taken = {}
+            for sib in siblings:
+                for sid in tl.assigned_subtask_ids(db, sib.id):
+                    taken[sid] = sib.engineer_name or "another engineer"
+            clash = [sid for sid in wanted_ids if sid in taken]
+            if clash:
+                names = {r.id: r.subtask_name for r in db.query(models.SubTask).filter(models.SubTask.id.in_(clash))}
+                listing = ", ".join(f"{names.get(sid, sid)} ({taken[sid]})" for sid in clash)
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"These subtasks are already given to another engineer on this project: {listing}",
+                )
+        # The device step is skipped only for an engineer who already had his
+        # own collection proof approved on this project. A new engineer on the
+        # project must collect the device and get the proof approved first.
+        device_done = bool(siblings) and db.query(models.DeviceProof).filter(
+            models.DeviceProof.assignment_id.in_([sib.id for sib in siblings]),
+            models.DeviceProof.engineer_id == engineer_id,
+            models.DeviceProof.kind != "return",
+            models.DeviceProof.status == "approved",
+        ).first() is not None
 
         # Save additional files
         saved_filenames = []
@@ -1003,7 +1098,7 @@ async def assign_task(
         assignment = models.TaskAssignment(
             project_id=project_id,
             engineer_id=engineer_id,
-            engineer_name=engineer_name,
+            engineer_name=engineer_name or engineer.name,
             test_rate=test_rate,
             return_mode=return_mode,
             return_address=return_address,
@@ -1013,7 +1108,7 @@ async def assign_task(
             additional_notes=additional_notes,
             additional_attachments=",".join(saved_filenames) if saved_filenames else None,
             member_id=member_id,
-            stage="collection",
+            stage="approved" if device_done else "collection",
         )
         timer_delta = None
         if timer_amount:
@@ -1135,15 +1230,38 @@ def check_project_assigned(
 ):
     project_id = project_id.strip()                 # ← Add this line
     access.require_role(current_user, SUPERADMIN, MEMBER)
-
-    existing_assignment = db.query(models.TaskAssignment).filter(
+    assignments = db.query(models.TaskAssignment).filter(
         models.TaskAssignment.project_id == project_id
-    ).first()
-
+    ).order_by(models.TaskAssignment.id).all()
+    # One project can be split: each subtask belongs to at most one engineer
+    taken = {}
+    engineers = []
+    for a in assignments:
+        ids = tl.assigned_subtask_ids(db, a.id)
+        for sid in ids:
+            taken[str(sid)] = a.engineer_name or "another engineer"
+        engineers.append({
+            "task_id": a.id,
+            "engineer_id": a.engineer_id,
+            "engineer_name": a.engineer_name,
+            "subtask_ids": ids,
+            "open": tl.is_open(db, a),
+        })
     return {
         "project_id": project_id,
-        "is_assigned": existing_assignment is not None
+        "is_assigned": len(assignments) > 0,
+        "assignment_count": len(assignments),
+        "taken_subtasks": taken,      # {subtask_id: engineer name}
+        "engineers": engineers,
     }
+
+
+@router.get("/engineer-availability")
+def engineer_availability(db: Session = Depends(get_db), current_user = Depends(get_current_user)):
+    """Engineers who still have an open task can't get another one yet."""
+    access.require_role(current_user, SUPERADMIN, MEMBER)
+    busy = tl.busy_engineers(db)
+    return {"busy": {str(eid): pid for eid, pid in busy.items()}}
 
 # @router.get("/projects")
 # def get_projects(
@@ -1265,9 +1383,10 @@ def get_projects(
         ).all()
 
     projects = access.projects_query(db, current_user).all()
-
+    by_project = tl.tasks_by_project(db, {p.project_id for p in projects})
     result = []
     for p in projects:
+        st = tl.project_status(db, by_project.get(p.project_id, []))
         result.append({
         "member_id": p.member_id,
         "id": p.id,
@@ -1279,8 +1398,14 @@ def get_projects(
         "other_description": getattr(p, "other_description", None),
         "attachments": getattr(p, "attachments", None),
         "created_by_admin": bool(getattr(p, "created_by_admin", False)),
+        "start_date": getattr(p, "start_date", None),
+        "deadline": getattr(p, "deadline", None),
+        "deadline_was": p.deadline_original if p.deadline_original and p.deadline_original != p.deadline else None,
         "end_time": None,
-        "is_completed": False
+        # Staff see "waiting_review" once every engineer says the work is done
+        "status": st["status"],
+        "is_completed": st["is_completed"],
+        "waiting_review": st["waiting_review"],
     })
 
     return result
@@ -1763,9 +1888,17 @@ def get_assigned_tasks(
 
     assignments = access.assignments_query(db, current_user).all()
 
+    # project type and customer name for each task (looked up once)
+    projects = {p.project_id: p for p in db.query(models.Project).filter(
+        models.Project.project_id.in_({a.project_id for a in assignments} or {""})).all()}
+    clients = {c.client_id: c.client_name for c in db.query(models.Client).filter(
+        models.Client.client_id.in_({p.client_id for p in projects.values()} or {0})).all()}
+    subtask_names = {s.id: s.subtask_name for s in db.query(models.SubTask).all()}
+
     result = []
 
     for a in assignments:
+        proj = projects.get(a.project_id)
         prog = tl.progress(db, a)
         total_subtasks = prog["total_subtasks"]
         completed_subtasks = prog["completed_subtasks"]
@@ -1802,10 +1935,33 @@ def get_assigned_tasks(
             "work_status": tl.work_status(db, a, prog),
             "completion_status": a.completion_status,
             "customer_deadline": tl.customer_deadline(db, a.project_id),
+            "customer_deadline_was": tl.customer_deadline_was(db, a.project_id),
             "timer": tl.timer_info(a),
+            "assigned_at": tl._iso(tl.assigned_at(db, a)),
+            "project_type": proj.project_type if proj else None,
+            "service": proj.service if proj else None,
+            "client_name": clients.get(proj.client_id) if proj else None,
+            # the subtasks given to this engineer, in order, and whether each is done
+            "subtask_list": [
+                {"id": sid, "name": subtask_names.get(sid, f"Subtask {sid}"), "done": sid in prog["done_ids"]}
+                for sid in sorted(prog["ids"])
+            ],
         })
 
     return result
+
+
+@router.get("/dashboard-stats")
+def dashboard_stats(week: int = 0, db: Session = Depends(get_db),
+                    current_user=Depends(get_current_user)):
+    """Charts for the dashboards: time worked per day and tasks assigned /
+    completed per day, for one week (0 = this week, -1 = last week …).
+    Admin sees every task, a member his own tasks, an engineer his own work."""
+    if hasattr(current_user, "client_id"):
+        raise HTTPException(status_code=403, detail="Not for customers")
+    week = max(min(week, 0), -52)
+    tasks = access.assignments_query(db, current_user).all()
+    return tl.dashboard_week(db, tasks, week)
 @router.get("/tasks/{task_id}")
 def get_assigned_task(
     task_id: int,
@@ -1922,6 +2078,7 @@ def get_my_tasks(db: Session = Depends(get_db), current_user = Depends(get_curre
             "return_mode": task.return_mode,
             "deadline": tl.customer_deadline(db, task.project_id),   # the customer's deadline
             "customer_deadline": tl.customer_deadline(db, task.project_id),
+            "customer_deadline_was": tl.customer_deadline_was(db, task.project_id),
             "timer": tl.timer_info(task),
             "work_status": tl.work_status(db, task, prog),
             "completion_status": task.completion_status,
@@ -2834,7 +2991,7 @@ def get_assigned_tasks(
             "return_email": a.return_email,
             "additional_attachments": getattr(a, "additional_attachments", None),
             "additional_notes": getattr(a, "additional_notes", None),
-            "assigned_at": getattr(a, "assigned_at", None),
+            "assigned_at": tl._iso(tl.assigned_at(db, a)),
             "test_type": getattr(a, "test_type", None),
         })
 
@@ -2900,6 +3057,7 @@ def get_task_manage_list(
         task_data["work_status"] = tl.work_status(db, task, prog)
         task_data["timer"] = tl.timer_info(task)
         task_data["customer_deadline"] = tl.customer_deadline(db, task.project_id)
+        task_data["customer_deadline_was"] = tl.customer_deadline_was(db, task.project_id)
 
         # Completed only when the member accepted it (older tasks: all subtasks done)
         if prog["is_completed"]:
@@ -3092,21 +3250,16 @@ def get_task_report(
         overall_start = min((e.start_time for e in executions if e.start_time), default=None)
         overall_end = max((e.end_time for e in executions if e.end_time), default=None)
 
-        # ==================== NEW BILLING LOGIC ====================
-        if total_hours <= 4:
-            total_billed_days = 0.5
-        elif total_hours <= 8:
-            total_billed_days = 1.0
-        else:
-            total_billed_days = round(total_hours / 8, 2)   # Pro-rate above 8 hours
-
-        rate_per_day = getattr(task, 'test_rate', 0) or 0   # Assuming test_rate is now daily rate
-        total_amount = round(total_billed_days * rate_per_day, 2)
+        # ==================== BILLING: 8-hour day ====================
+        # days = hours / 8 (6 h = 0.75 day); amount = days x the engineer's daily rate
+        rate_per_day = getattr(task, 'test_rate', 0) or 0
+        total_billed_days = tl.billed_days(total_hours)
+        total_amount = tl.amount(total_hours, rate_per_day)
 
         return {
             "task_id": task.id,
             "project_id": task.project_id,
-            "project_name": getattr(project, 'project_name', f"Project {task.project_id}"),
+            "project_name": task.project_id,   # the project title
             "client_name": getattr(client, 'client_name', None),
             "engineer_name": task.engineer_name,
             "test_rate": rate_per_day,                    # Daily rate
@@ -3133,8 +3286,8 @@ def get_client_project_report(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user)
 ):
-    print(f"[CLIENT REPORT] Received request for project_id: '{project_id}'")
-
+    # The customer sees only which subtasks were done and the remarks:
+    # no times, hours, rates or amounts.
     try:
         if not hasattr(current_user, "client_id") or not current_user.client_id:
             raise HTTPException(status_code=403, detail="Client access only")
@@ -3150,78 +3303,38 @@ def get_client_project_report(
         tasks = db.query(models.TaskAssignment).filter(
             models.TaskAssignment.project_id == project_id
         ).all()
-
         is_assigned = len(tasks) > 0
 
-        total_working_hours = 0.0
         all_subtasks = []
+        execution_ids = [
+            e.execution_id for e in db.query(models.ProjectExecution).filter(
+                models.ProjectExecution.task_assignment_id.in_([t.id for t in tasks] or [0])
+            ).all() if getattr(e, "execution_id", None)
+        ]
+        if execution_ids:
+            rows = db.query(
+                models.ProjectSubtaskExecution, models.SubTask.subtask_name
+            ).join(
+                models.SubTask,
+                models.ProjectSubtaskExecution.subtask_id == models.SubTask.id,
+                isouter=True
+            ).filter(
+                models.ProjectSubtaskExecution.execution_id.in_(execution_ids)
+            ).order_by(models.ProjectSubtaskExecution.subtask_start_time).all()
+            for se, subtask_name in rows:
+                all_subtasks.append({
+                    "subtask_name": subtask_name or "Untitled",
+                    "done": se.subtask_end_time is not None,
+                    "remarks": getattr(se, "remarks", None),
+                })
 
-        for task in tasks:
-            executions = db.query(models.ProjectExecution).filter(
-                models.ProjectExecution.task_assignment_id == task.id
-            ).all()
-
-            execution_ids = [e.execution_id for e in executions if getattr(e, 'execution_id', None)]
-
-            if execution_ids:
-                subtask_execs = db.query(
-                    models.ProjectSubtaskExecution,
-                    models.SubTask.subtask_name
-                ).join(
-                    models.SubTask,
-                    models.ProjectSubtaskExecution.subtask_id == models.SubTask.id,
-                    isouter=True
-                ).filter(
-                    models.ProjectSubtaskExecution.execution_id.in_(execution_ids)
-                ).all()
-
-                for se, subtask_name in subtask_execs:
-                    duration_hours = None
-                    if se.subtask_start_time and se.subtask_end_time:
-                        delta = se.subtask_end_time - se.subtask_start_time
-                        duration_hours = round(delta.total_seconds() / 3600, 4)
-                        total_working_hours += duration_hours
-
-                    all_subtasks.append({
-                        "subtask_name": subtask_name or "Untitled",
-                        "start_time": se.subtask_start_time.isoformat() if se.subtask_start_time else None,
-                        "end_time": se.subtask_end_time.isoformat() if se.subtask_end_time else "In Progress",
-                        "duration_hours": duration_hours,
-                        "remarks": getattr(se, 'remarks', None)
-                    })
-
-        # ====================== BILLING LOGIC - Pure Proportional ======================
-        total_working_hours = round(total_working_hours, 4)
-        total_billed_days = 0.0
-        rate = 0.0
-        total_amount = 0.0
-
-        if is_assigned and total_working_hours > 0:
-            rate = getattr(tasks[0], 'test_rate', 0) if tasks else 0
-
-            if total_working_hours <= 4:
-                total_billed_days = round((total_working_hours / 4) * 0.5, 4)
-            else:
-                total_billed_days = 1.0 + round((total_working_hours - 4) / 8, 4)
-
-            total_amount = round(total_billed_days * rate, 2)
-
-        # Return response
         return {
             "project_id": project.project_id,
-            "project_name": getattr(project, "project_name", "N/A"),
+            "project_name": project.project_id,   # the project title
             "project_type": getattr(project, "project_type", None),
             "service": getattr(project, "service", None),
-            "client_name": getattr(project, "client_name", None),
-            
             "is_assigned": is_assigned,
             "assigned_to_engineer": "Tionix team" if is_assigned else None,
-            
-            "total_working_hours": total_working_hours,
-            "total_billed_days": total_billed_days,
-            "total_amount": total_amount,
-            "rate_used": rate,
-            
             "subtasks": all_subtasks,
             "subtasks_count": len(all_subtasks),
             "message": None if is_assigned else "This project has not been assigned to any engineer yet."

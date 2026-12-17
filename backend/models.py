@@ -178,6 +178,10 @@ class Project(Base):
     created_by_admin = Column(Boolean, nullable=True, default=False)
     created_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
 
+    # Set when the customer moved the deadline later: the first deadline and when
+    deadline_original = Column(Date, nullable=True)
+    deadline_extended_at = Column(DateTime, nullable=True)
+
 class ClientContactPerson(Base):
     __tablename__ = "ClientContactPerson"
 

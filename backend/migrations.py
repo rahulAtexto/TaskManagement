@@ -36,6 +36,8 @@ NEW_COLUMNS = {
         "member_assigned_at": "TIMESTAMP",
         "created_by_admin": "BOOLEAN DEFAULT FALSE",
         "created_by_user_id": "INTEGER",
+        "deadline_original": "DATE",
+        "deadline_extended_at": "TIMESTAMP",
     },
     "task_assignments": {
         "member_id": "INTEGER",
@@ -110,6 +112,21 @@ def run(engine):
                     ))
                     print(f" [migration] user_permissions.user_id is now a number "
                           f"({moved} login names converted, {dupes} duplicates removed)")
+
+        # Timers now wait until the device-collection proof is approved. Tasks
+        # whose device step is still open but whose timer is already running
+        # get their full time back, and it starts when the proof is approved.
+        if engine.dialect.name == "postgresql" and insp.has_table("task_assignments"):
+            n = conn.execute(text(
+                "UPDATE task_assignments SET timer_status = 'waiting', "
+                "timer_remaining_s = GREATEST(0, EXTRACT(EPOCH FROM (timeline_end - timeline_start)))::int, "
+                "timeline_start = NULL, timeline_end = NULL "
+                "WHERE timer_status = 'running' "
+                "AND stage IN ('collection', 'proof_submitted', 'proof_rejected') "
+                "AND timeline_start IS NOT NULL AND timeline_end IS NOT NULL"
+            )).rowcount
+            if n:
+                print(f" [migration] {n} timer(s) now wait for the device proof")
 
         # Make sure the first organisation exists
         org_id = conn.execute(
