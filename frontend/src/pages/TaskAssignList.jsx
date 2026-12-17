@@ -519,7 +519,7 @@ function TaskAssignList() {
                 <thead className="bg-blue-50">
                   <tr>
                     <th className="px-6 py-4 text-left">#</th>
-                    <th className="px-6 py-4 text-left">Project ID</th>
+                    <th className="px-6 py-4 text-left">Project Title</th>
                     <th className="px-6 py-4 text-left">Service</th>
                     <th className="px-6 py-4 text-left">Project Type</th>
                     <th className="px-6 py-4 text-left">Country</th>
@@ -548,7 +548,7 @@ function TaskAssignList() {
                     unassignedProjects.map((p, index) => (
                       <tr key={p.id} className="border-t hover:bg-blue-50/40">
                         <td className="px-6 py-4">{index + 1}</td>
-                        <td className="px-6 py-4 font-medium">#{p.project_id}</td>
+                        <td className="px-6 py-4 font-medium">{p.project_id}</td>
                         <td className="px-6 py-4">{p.service || "-"}</td>
                         <td className="px-6 py-4">{p.project_type}</td>
                         <td className="px-6 py-4">{p.country || "-"}</td>
@@ -587,7 +587,7 @@ function TaskAssignList() {
                 <thead className="bg-blue-50">
                   <tr>
                     <th className="px-4 py-3 text-left">#</th>
-                    <th className="px-4 py-3 text-left">Project ID</th>
+                    <th className="px-4 py-3 text-left">Project Title</th>
                     <th className="px-4 py-3 text-left">Engineer Name</th>
                     <th className="px-4 py-3 text-left">Test Rate</th>
                     <th className="px-4 py-3 text-left">Return Mode</th>
@@ -610,7 +610,7 @@ function TaskAssignList() {
                     assignedTasks.map((task, index) => (
                       <tr key={task.id} className="border-t hover:bg-blue-50/40">
                         <td className="px-4 py-3">{index + 1}</td>
-                        <td className="px-4 py-3 font-medium">#{task.project_id}</td>
+                        <td className="px-4 py-3 font-medium">{task.project_id}</td>
                         <td className="px-4 py-3 font-medium">{task.engineer_name}</td>
                         <td className="px-4 py-3">₹ {task.test_rate || 0}</td>
                         <td className="px-4 py-3">{task.return_mode || "-"}</td>

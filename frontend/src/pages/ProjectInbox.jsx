@@ -70,7 +70,7 @@ export default function ProjectInbox() {
         <table className="w-full text-sm">
           <thead className="bg-gray-50 text-left text-gray-500">
             <tr>
-              <th className="px-4 py-3">{t("Project ID")}</th>
+              <th className="px-4 py-3">{t("Project Title")}</th>
               <th className="px-4 py-3">{t("Customer")}</th>
               <th className="px-4 py-3">{t("Type")}</th>
               <th className="px-4 py-3">{t("Place")}</th>

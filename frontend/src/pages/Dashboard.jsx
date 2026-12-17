@@ -1022,7 +1022,7 @@ function Dashboard() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-gray-200 text-left">
-                    <th className="py-4 px-4 font-medium text-gray-500">Project ID</th>
+                    <th className="py-4 px-4 font-medium text-gray-500">Project Title</th>
                     <th className="py-4 px-4 font-medium text-gray-500">Engineer / Client</th>
                     <th className="py-4 px-4 font-medium text-gray-500">Rate / Type</th>
                     <th className="py-4 px-4 font-medium text-gray-500">Date</th>
@@ -1039,7 +1039,7 @@ function Dashboard() {
                         const dateField = task.assigned_at || task.assigned_date || task.created_at || task.updated_at;
                         return (
                           <tr key={task.id || task.project_id} className="hover:bg-gray-50 transition">
-                            <td className="py-4 px-4 font-medium">#{task.project_id}</td>
+                            <td className="py-4 px-4 font-medium">{task.project_id}</td>
                             <td className="py-4 px-4">{task.engineer_name || "—"}</td>
                             <td className="py-4 px-4 font-semibold text-blue-600">₹{task.test_rate || task.rate || 0}</td>
                             <td className="py-4 px-4 text-sm text-gray-500">

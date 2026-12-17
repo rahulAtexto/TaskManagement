@@ -360,7 +360,7 @@ const EngineerDashboard = () => {
                   <div className="p-6">
                     <div className="flex justify-between items-start mb-5">
                       <div>
-                        <h3 className="font-semibold text-2xl text-gray-900">#{task.project_id}</h3>
+                        <h3 className="font-semibold text-2xl text-gray-900">{task.project_id}</h3>
                         <p className="text-sm text-gray-500 mt-1 line-clamp-1">
                           {task.project_name || "Project Task"}
                         </p>

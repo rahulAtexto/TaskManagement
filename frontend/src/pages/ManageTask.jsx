@@ -1400,7 +1400,7 @@ const dropdownRef = useRef(null);
                 {showProjectDetails && (
                   <div className="p-6 grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
                     {[
-                      ["Project ID", project.project_id],
+                      ["Project Title", project.project_id],
                       ["Type", project.project_type],
                       ["Country", project.country || "—"],
                       ["State", project.state || "—"],

@@ -285,6 +285,7 @@ const zh = {
   "View your projects, their reports, and give more time when needed": "查看您的项目和报告，并在需要时延长时间",
   "The new deadline must be later than the current one": "新的截止日期必须晚于当前日期",
   "The new deadline cannot be in the past": "新的截止日期不能早于今天",
+  "Project Title": "项目标题",
   // ---- deadlines, timer and completion ----
   "{d}d {h}h {m}m": "{d}天 {h}小时 {m}分",
   "{h}h {m}m": "{h}小时 {m}分",

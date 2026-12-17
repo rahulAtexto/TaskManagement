@@ -1132,7 +1132,7 @@ useEffect(() => {
             >
               <span className="truncate">
                 {selectedProjectForDropdown
-                  ? `#${selectedProjectForDropdown.project_id} — ${selectedProjectForDropdown.project_type}`
+                  ? `${selectedProjectForDropdown.project_id} — ${selectedProjectForDropdown.project_type}`
                   : "Select Project"}
               </span>
               <span className={`text-xl transition-transform ${isDropdownOpen ? "rotate-180" : ""}`}>▼</span>
@@ -1153,7 +1153,7 @@ useEffect(() => {
                         onClick={() => handleProjectSelect(String(p.project_id))}
                         className={`px-4 py-3 hover:bg-gray-100 cursor-pointer flex items-center ${isCompleted ? "text-red-600" : "text-gray-800"}`}
                       >
-                        #{p.project_id} — {p.project_type}
+                        {p.project_id} — {p.project_type}
                         {p.created_by_admin && <AdminTag className="ml-2" />}
                         {p.isAssigned && (
                           <span className="ml-2 text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full">
@@ -1181,7 +1181,7 @@ useEffect(() => {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5 text-sm mb-8">
               {[
                 ["Service", project.service || "-"],
-                ["Project ID", project.project_id],
+                ["Project Title", project.project_id],
                 ["Project Type", project.project_type],
                 ["Client Name", clientName],
                 ["Country", project.country || "-"],
@@ -1300,7 +1300,7 @@ useEffect(() => {
                   const busyOn = busyEngineers[String(eng.id)];
                   return (
                     <option key={eng.id} value={eng.id} disabled={busyOn !== undefined}>
-                      {busyOn !== undefined ? `${eng.name} (${t("Assigned")} 🔒 #${busyOn})` : eng.name}
+                      {busyOn !== undefined ? `${eng.name} (${t("Assigned")} 🔒 ${busyOn})` : eng.name}
                     </option>
                   );
                 })}

@@ -78,7 +78,7 @@ function TaskReport() {
     // === SUMMARY SHEET ===
     const summaryData = [{
       "Task ID": reportData.task_id,
-      "Project Name": reportData.project_name || "-",
+      "Project Title": reportData.project_name || "-",
       "Client Name": reportData.client_name || "-",
       "Engineer": reportData.engineer_name || "-",
       "Daily Rate (₹)": reportData.test_rate || 0,
@@ -130,7 +130,7 @@ function TaskReport() {
 
         allTaskSummary.push({
           "Task ID": r.task_id,
-          "Project Name": r.project_name || "-",
+          "Project Title": r.project_name || "-",
           "Client Name": r.client_name || "-",
           "Engineer": r.engineer_name || "-",
           "Daily Rate (₹)": r.test_rate || 0,

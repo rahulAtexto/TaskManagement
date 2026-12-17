@@ -3229,7 +3229,7 @@ def get_task_report(
         return {
             "task_id": task.id,
             "project_id": task.project_id,
-            "project_name": getattr(project, 'project_name', f"Project {task.project_id}"),
+            "project_name": task.project_id,   # the project title
             "client_name": getattr(client, 'client_name', None),
             "engineer_name": task.engineer_name,
             "test_rate": rate_per_day,                    # Daily rate
@@ -3300,7 +3300,7 @@ def get_client_project_report(
 
         return {
             "project_id": project.project_id,
-            "project_name": getattr(project, "project_name", "N/A"),
+            "project_name": project.project_id,   # the project title
             "project_type": getattr(project, "project_type", None),
             "service": getattr(project, "service", None),
             "is_assigned": is_assigned,

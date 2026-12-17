@@ -1180,7 +1180,7 @@ function ProjectList() {
                     <tr>
                       <th className="px-6 py-4 text-left font-medium">#</th>
                       <th className="px-6 py-4 text-left font-medium">Actions</th>
-                      <th className="px-6 py-4 text-left font-medium">Project ID</th>
+                      <th className="px-6 py-4 text-left font-medium">Project Title</th>
                       <th className="px-6 py-4 text-left font-medium">Service</th>
                       <th className="px-6 py-4 text-left font-medium">Type</th>
                       <th className="px-6 py-4 text-left font-medium">Location</th>
@@ -1269,7 +1269,7 @@ function ProjectList() {
               <>
                 <div className="flex justify-between items-center mb-6">
                   <h3 className="text-xl font-semibold text-gray-800">
-                    Project Report #{report.project_id}
+                    Project Report: {report.project_id}
                   </h3>
                   <button
                     onClick={handleBack}
@@ -1281,7 +1281,7 @@ function ProjectList() {
 
                 <div className="grid grid-cols-2 md:grid-cols-3 gap-x-10 gap-y-5 mb-6">
                   <div>
-                    <p className="text-sm text-gray-500">Project Name</p>
+                    <p className="text-sm text-gray-500">Project Title</p>
                     <p className="font-medium">{report.project_name || "—"}</p>
                   </div>
                   <div>
