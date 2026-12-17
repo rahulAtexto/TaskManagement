@@ -5,6 +5,7 @@ import { useT, STAGE_LABELS } from "../i18n";
 import { authHeaders, errorText } from "../utils/auth";
 import { getPosition } from "../utils/location";
 import LocationMap from "../components/LocationMap";
+import LiveSelfie from "../components/LiveSelfie";
 
 /* ---------- signature pad (finger or mouse) ---------- */
 function SignaturePad({ onChange }) {
@@ -231,7 +232,8 @@ export default function CollectDevice() {
           <div className="grid sm:grid-cols-2 gap-3">
             <PhotoInput label={t("Device photo")} capture="environment" file={photos.device_photo}
               onChange={(v) => setPhotos((p) => ({ ...p, device_photo: v }))} />
-            <PhotoInput label={t("Your selfie")} capture="user" file={photos.selfie}
+            {/* live front camera only: no picture from the gallery */}
+            <LiveSelfie label={t("Your selfie")} file={photos.selfie}
               onChange={(v) => setPhotos((p) => ({ ...p, selfie: v }))} />
           </div>
 
