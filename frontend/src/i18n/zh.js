@@ -311,6 +311,8 @@ const zh = {
   "No camera was found on this device.": "此设备上未找到相机。",
   "The camera is being used by another app (for example Zoom, Teams or the Camera app). Close it and try again.": "相机正被其他应用（如 Zoom、Teams 或相机应用）使用。请关闭后重试。",
   "This camera does not support the requested settings.": "此相机不支持所需的设置。",
+  "Minutes": "分钟",
+  "Optional. The timer starts when you approve the engineer's device-collection proof. You can pause, resume, give more time": "可选。您批准工程师的设备收取凭证后开始计时。您可以暂停、继续、增加时间",
   // ---- deadlines, timer and completion ----
   "{d}d {h}h {m}m": "{d}天 {h}小时 {m}分",
   "{h}h {m}m": "{h}小时 {m}分",

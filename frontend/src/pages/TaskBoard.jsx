@@ -205,9 +205,10 @@ export default function TaskBoard() {
                   {ts === "paused" && (
                     <button onClick={() => timer(task, "resume")} className={`${btn} bg-emerald-600 text-white`}>{t("Resume timer")}</button>
                   )}
-                  <input type="number" min="0" step="0.5" className={`${input} w-24`} placeholder={t("e.g. 8")}
+                  <input type="number" min="0" step="any" className={`${input} w-24`} placeholder={t("e.g. 8")}
                     value={fo.amount} onChange={(e) => setF(task.id, "amount", e.target.value)} />
                   <select className={input} value={fo.unit} onChange={(e) => setF(task.id, "unit", e.target.value)}>
+                    <option value="minutes">{t("Minutes")}</option>
                     <option value="hours">{t("Hours")}</option>
                     <option value="days">{t("Days")}</option>
                   </select>

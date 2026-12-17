@@ -221,11 +221,13 @@ def timer_info(task):
 def duration(amount, unit):
     if amount is None or amount <= 0:
         raise ValueError("Time must be more than 0")
+    if unit == "minutes":
+        return timedelta(minutes=amount)
     if unit == "hours":
         return timedelta(hours=amount)
     if unit == "days":
         return timedelta(days=amount)
-    raise ValueError("Unit must be hours or days")
+    raise ValueError("Unit must be minutes, hours or days")
 
 
 def device_pending(task):

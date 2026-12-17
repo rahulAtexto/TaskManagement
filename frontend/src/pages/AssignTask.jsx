@@ -1434,7 +1434,7 @@ useEffect(() => {
             <div className="md:col-span-2 bg-white p-6 rounded-2xl shadow">
               <h3 className="font-semibold text-gray-700">Time Limit for the Engineer</h3>
               <p className="text-sm text-gray-500 mt-1 mb-4">
-                Optional. The timer starts as soon as you assign. You can pause, resume, give more time
+                Optional. The timer starts when you approve the engineer's device-collection proof. You can pause, resume, give more time
                 or set a new end later on the Deadlines &amp; Reviews page.
                 {project.deadline && (
                   <span className="block mt-1 text-gray-700">
@@ -1446,7 +1446,7 @@ useEffect(() => {
                 <input
                   type="number"
                   min="0"
-                  step="0.5"
+                  step="any"
                   value={timerAmount}
                   onChange={(e) => setTimerAmount(e.target.value)}
                   placeholder="e.g. 8"
@@ -1457,6 +1457,7 @@ useEffect(() => {
                   onChange={(e) => setTimerUnit(e.target.value)}
                   className="px-4 py-3 border border-gray-300 rounded-xl"
                 >
+                  <option value="minutes">Minutes</option>
                   <option value="hours">Hours</option>
                   <option value="days">Days</option>
                 </select>

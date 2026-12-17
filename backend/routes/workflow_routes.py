@@ -665,7 +665,7 @@ def task_overview(task_id: int, db: Session = Depends(get_db), current_user=Depe
 class TimerAction(BaseModel):
     action: str                         # start | pause | resume | extend | set
     amount: Optional[float] = None      # for start / extend
-    unit: Optional[str] = "hours"       # hours | days
+    unit: Optional[str] = "hours"       # minutes | hours | days
     end_at: Optional[datetime] = None   # for set (any timezone; stored as UTC)
 
 
