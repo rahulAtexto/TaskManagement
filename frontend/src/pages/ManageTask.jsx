@@ -1155,6 +1155,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
+import { formatHours } from "../utils/duration";
 
 const BASE_URL = "/api";
 
@@ -1291,9 +1292,7 @@ const dropdownRef = useRef(null);
   const calculateDuration = (start, end) => {
     if (!start || !end) return "—";
     const diff = new Date(end) - new Date(start);
-    const minutes = Math.floor(diff / 60000);
-    const hours = Math.floor(minutes / 60);
-    return hours > 0 ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
+    return formatHours(diff / 3600000);
   };
 
   const renderRemark = (remark) => remark ? <span className="break-words">{remark}</span> : <span className="text-gray-400">—</span>;

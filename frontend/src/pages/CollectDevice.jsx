@@ -4,6 +4,7 @@ import axios from "axios";
 import { useT, STAGE_LABELS } from "../i18n";
 import { authHeaders, errorText } from "../utils/auth";
 import { getPosition } from "../utils/location";
+import LocationMap from "../components/LocationMap";
 
 /* ---------- signature pad (finger or mouse) ---------- */
 function SignaturePad({ onChange }) {
@@ -244,9 +245,12 @@ export default function CollectDevice() {
             <SignaturePad onChange={setSignature} />
           </div>
 
-          <div className="flex items-center justify-between text-sm bg-gray-50 rounded-lg px-4 py-3">
+          <div className="flex items-start justify-between text-sm bg-gray-50 rounded-lg px-4 py-3">
             {pos ? (
-              <span className="text-emerald-700">📍 {t("Location captured")} ({pos.latitude.toFixed(5)}, {pos.longitude.toFixed(5)})</span>
+              <div className="flex-1 min-w-0 mr-3">
+                <span className="text-emerald-700 block">📍 {t("Location captured")} ({pos.latitude.toFixed(5)}, {pos.longitude.toFixed(5)})</span>
+                <LocationMap latitude={pos.latitude} longitude={pos.longitude} accuracy={pos.accuracy_m} height={180} className="mt-2" />
+              </div>
             ) : (
               <span className="text-red-600">{posError || t("Getting your location...")}</span>
             )}

@@ -795,7 +795,17 @@ def get_client_projects(
         .filter(models.Project.client_id == current_user.client_id)\
         .order_by(models.Project.id.desc()).all()
 
-    return projects
+    # The customer sees "completed" only once Tionix has accepted all the work;
+    # work waiting for Tionix's check (or sent back for rework) is in progress.
+    by_project = tl.tasks_by_project(db, {p.project_id for p in projects})
+    result = []
+    for p in projects:
+        row = {c.name: getattr(p, c.name) for c in p.__table__.columns}
+        st = tl.project_status(db, by_project.get(p.project_id, []))
+        status = "in_progress" if st["status"] == "waiting_review" else st["status"]
+        row.update({"status": status, "is_completed": status == "completed"})
+        result.append(row)
+    return result
 
 
 
@@ -1318,9 +1328,10 @@ def get_projects(
         ).all()
 
     projects = access.projects_query(db, current_user).all()
-
+    by_project = tl.tasks_by_project(db, {p.project_id for p in projects})
     result = []
     for p in projects:
+        st = tl.project_status(db, by_project.get(p.project_id, []))
         result.append({
         "member_id": p.member_id,
         "id": p.id,
@@ -1332,8 +1343,13 @@ def get_projects(
         "other_description": getattr(p, "other_description", None),
         "attachments": getattr(p, "attachments", None),
         "created_by_admin": bool(getattr(p, "created_by_admin", False)),
+        "start_date": getattr(p, "start_date", None),
+        "deadline": getattr(p, "deadline", None),
         "end_time": None,
-        "is_completed": False
+        # Staff see "waiting_review" once every engineer says the work is done
+        "status": st["status"],
+        "is_completed": st["is_completed"],
+        "waiting_review": st["waiting_review"],
     })
 
     return result

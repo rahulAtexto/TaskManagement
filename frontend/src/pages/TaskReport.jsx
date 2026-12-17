@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from "react";
 import axios from "axios";
 import * as XLSX from "xlsx";
 import { saveAs } from "file-saver";
+import { formatHours } from "../utils/duration";
 
 const BASE_URL = "/api";
 
@@ -81,7 +82,8 @@ function TaskReport() {
       "Client Name": reportData.client_name || "-",
       "Engineer": reportData.engineer_name || "-",
       "Daily Rate (₹)": reportData.test_rate || 0,
-      "Total Hours Worked": reportData.total_working_hours || 0,
+      "Time Worked": formatHours(reportData.total_working_hours, "0 min"),
+      "Total Hours Worked (decimal)": reportData.total_working_hours || 0,
       "Billed Days": reportData.total_billed_days || 0,
       "Total Amount (₹)": reportData.total_amount || 0,
       "Start Time": reportData.overall_start_time || "-",
@@ -97,7 +99,8 @@ function TaskReport() {
       "Subtask Name": sub.subtask_name || "-",
       "Start Time": sub.start_time || "-",
       "End Time": sub.end_time || "Running",
-      "Duration (hrs)": sub.duration_hours || 0,
+      "Duration": formatHours(sub.duration_hours),
+      "Duration (decimal hours)": sub.duration_hours || 0,
       "Remarks": sub.remarks || "-",
     }));
 
@@ -131,7 +134,8 @@ function TaskReport() {
           "Client Name": r.client_name || "-",
           "Engineer": r.engineer_name || "-",
           "Daily Rate (₹)": r.test_rate || 0,
-          "Total Hours": r.total_working_hours || 0,
+          "Time Worked": formatHours(r.total_working_hours, "0 min"),
+          "Total Hours (decimal)": r.total_working_hours || 0,
           "Billed Days": r.total_billed_days || 0,
           "Total Amount (₹)": r.total_amount || 0,
           "Start Time": r.overall_start_time || "-",
@@ -147,7 +151,8 @@ function TaskReport() {
             "Subtask Name": sub.subtask_name || "-",
             "Start Time": sub.start_time || "-",
             "End Time": sub.end_time || "Running",
-            "Duration Hours": sub.duration_hours || 0,
+            "Duration": formatHours(sub.duration_hours),
+            "Duration (decimal hours)": sub.duration_hours || 0,
             "Remarks": sub.remarks || "-",
           });
         });
@@ -268,7 +273,7 @@ function TaskReport() {
                 <h3 className="text-2xl font-semibold mb-6">Task Report #{report.task_id}</h3>
 
                 {/* Summary Cards */}
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+                <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-8">
                   <div className="bg-gray-50 p-4 rounded-xl">
                     <p className="text-xs text-gray-500">Project</p>
                     <p className="font-medium">{report.project_name}</p>
@@ -276,6 +281,10 @@ function TaskReport() {
                   <div className="bg-gray-50 p-4 rounded-xl">
                     <p className="text-xs text-gray-500">Engineer</p>
                     <p className="font-medium">{report.engineer_name}</p>
+                  </div>
+                  <div className="bg-gray-50 p-4 rounded-xl">
+                    <p className="text-xs text-gray-500">Time Worked</p>
+                    <p className="font-medium">{formatHours(report.total_working_hours, "0 min")}</p>
                   </div>
                   <div className="bg-gray-50 p-4 rounded-xl">
                     <p className="text-xs text-gray-500">Billed Days</p>
@@ -300,7 +309,7 @@ function TaskReport() {
                         <th className="px-4 py-3 text-left">Subtask Name</th>
                         <th className="px-4 py-3 text-left">Start</th>
                         <th className="px-4 py-3 text-left">End</th>
-                        <th className="px-4 py-3 text-right">Hours</th>
+                        <th className="px-4 py-3 text-right">Time</th>
                         <th className="px-4 py-3 text-left">Remarks</th>
                       </tr>
                     </thead>
@@ -311,7 +320,7 @@ function TaskReport() {
                           <td className="px-4 py-3">{sub.subtask_name}</td>
                           <td className="px-4 py-3">{sub.start_time}</td>
                           <td className="px-4 py-3">{sub.end_time || "Running"}</td>
-                          <td className="px-4 py-3 text-right">{sub.duration_hours}</td>
+                          <td className="px-4 py-3 text-right">{formatHours(sub.duration_hours)}</td>
                           <td className="px-4 py-3">{sub.remarks || "-"}</td>
                         </tr>
                       ))}

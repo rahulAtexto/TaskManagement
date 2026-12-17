@@ -1000,6 +1000,8 @@ import axios from "axios";
 import * as XLSX from "xlsx";
 import { saveAs } from "file-saver";
 import AdminTag from "../components/AdminTag";
+import ProjectStatusBadge from "../components/ProjectStatusBadge";
+import { formatHours } from "../utils/duration";
 
 const BASE_URL = "/api";
 
@@ -1085,7 +1087,8 @@ function ProjectList() {
         "Project Type": reportData.project_type || "-",
         "Assigned": reportData.is_assigned ? "Yes" : "No",
         "Assigned Engineer": reportData.assigned_to_engineer || "-",
-        "Total Working Hours": reportData.total_working_hours || 0,
+        "Time Worked": formatHours(reportData.total_working_hours, "0 min"),
+        "Total Working Hours (decimal)": reportData.total_working_hours || 0,
         "Billed Days": reportData.total_billed_days || 0,
         "Rate Used (₹/day)": reportData.rate_used ?? "Varies by engineer",
         "Total Amount (₹)": reportData.total_amount || 0,
@@ -1097,7 +1100,8 @@ function ProjectList() {
       "Subtask Name": sub.subtask_name || "-",
       "Start Time": sub.start_time || "-",
       "End Time": sub.end_time || "In Progress",
-      "Duration (hrs)": sub.duration_hours || 0,
+      "Duration": formatHours(sub.duration_hours),
+      "Duration (decimal hours)": sub.duration_hours || 0,
       "Remarks": sub.remarks || "-",
     }));
 
@@ -1179,6 +1183,7 @@ function ProjectList() {
                         <td className="px-6 py-4 font-semibold text-blue-700">
                           {project.project_id}
                           {project.created_by_admin && <AdminTag className="ml-2" />}
+                          <ProjectStatusBadge status={project.status} className="ml-2" />
                         </td>
                         <td className="px-6 py-4">{project.service || "—"}</td>
                         <td className="px-6 py-4">{project.project_type || "—"}</td>
@@ -1267,16 +1272,16 @@ function ProjectList() {
     ) : (
       <>
         <div>
-          <span className="text-gray-500">Hours worked: </span>
-          <span className="font-semibold">{Number(report.total_working_hours).toFixed(2)}</span>
+          <span className="text-gray-500">Time worked: </span>
+          <span className="font-semibold">{formatHours(report.total_working_hours)}</span>
         </div>
         <div>
           <span className="text-gray-500">Billed days: </span>
           <span className="font-semibold">{Number(report.total_billed_days).toFixed(2)}</span>
         </div>
         <div>
-          <span className="text-gray-500">Rate (₹/day): </span>
-          <span className="font-semibold">{report.rate_used ?? "Varies by engineer"}</span>
+          <span className="text-gray-500">Rate per day: </span>
+          <span className="font-semibold">{report.rate_used != null ? `₹${report.rate_used}` : "Varies by engineer"}</span>
         </div>
         <div>
           <span className="text-gray-500">Total amount: </span>
@@ -1309,7 +1314,7 @@ function ProjectList() {
                         <th className="px-4 py-3 text-left">Subtask</th>
                         <th className="px-4 py-3 text-left">Start</th>
                         <th className="px-4 py-3 text-left">End</th>
-                        <th className="px-4 py-3 text-right">Hours</th>
+                        <th className="px-4 py-3 text-right">Time</th>
                         <th className="px-4 py-3 text-left">Remarks</th>
                       </tr>
                     </thead>
@@ -1320,7 +1325,7 @@ function ProjectList() {
                           <td className="px-4 py-3">{sub.subtask_name}</td>
                           <td className="px-4 py-3">{sub.start_time || "-"}</td>
                           <td className="px-4 py-3">{sub.end_time || "In Progress"}</td>
-                          <td className="px-4 py-3 text-right font-medium">{sub.duration_hours || 0}</td>
+                          <td className="px-4 py-3 text-right font-medium">{formatHours(sub.duration_hours)}</td>
                           <td className="px-4 py-3">{sub.remarks || "—"}</td>
                         </tr>
                       ))}

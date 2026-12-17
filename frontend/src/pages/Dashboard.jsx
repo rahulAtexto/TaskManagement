@@ -572,6 +572,8 @@ import {
   Tooltip,
 } from "recharts";
 import TopBar from "../components/TopBar";
+import { Link } from "react-router-dom";
+import { formatHours } from "../utils/duration";
 function Dashboard() {
   const [projects, setProjects] = useState([]);
   const [assignedTasks, setAssignedTasks] = useState([]);
@@ -657,7 +659,7 @@ function Dashboard() {
 
       return {
         name: day.label,
-        hours: Number(totalHours.toFixed(1)),
+        hours: Number(totalHours.toFixed(2)),
       };
     });
   }, [assignedTasks]);
@@ -721,11 +723,13 @@ function Dashboard() {
       const dueDate = new Date(deadline);
       if (isNaN(dueDate.getTime())) return false;
       dueDate.setHours(0, 0, 0, 0);
-      return dueDate < today && !assignedProjectIds.has(String(project.id || project.project_id));
+      return dueDate < today && !assignedProjectIds.has(String(project.project_id));
     }).length;
   }, [projects, assignedTasks, today]);
 
   const notStartedCount = filteredTasks.filter(task => {
+    // the server says it directly: not_started | in_progress | submitted | rework | completed
+    if (task.work_status) return task.work_status === "not_started";
     if (task.status) {
       const status = task.status.toLowerCase();
       return ["pending", "not_started", "assigned", "todo"].includes(status);
@@ -736,15 +740,18 @@ function Dashboard() {
 
   const totalProjects = filteredProjects.length;
   const assignedCount = filteredTasks.length;
+  // pressed "I have completed", waiting for a member / the admin to accept
+  const waitingReviewCount = assignedTasks.filter(t => t.work_status === "submitted").length;
+  // tasks point at a project by its project ID (e.g. "P-123"), not its row number
   const unassignedProjects = filteredProjects.filter(p =>
-    !assignedTasks.some(a => String(a.project_id) === String(p.id || p.project_id))
+    !assignedTasks.some(a => String(a.project_id) === String(p.project_id))
   ).length;
 
   const completedProjects = useMemo(() => {
     return filteredProjects.filter(project => {
       if (project.is_completed === true || project.status?.toLowerCase() === "completed") return true;
       const projectTasks = filteredTasks.filter(task =>
-        String(task.project_id) === String(project.id || project.project_id)
+        String(task.project_id) === String(project.project_id)
       );
       if (projectTasks.length === 0) return false;
       return projectTasks.every(isTaskCompleted);
@@ -806,7 +813,7 @@ function Dashboard() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-6">
             <div className="bg-gradient-to-br from-blue-50 to-white border border-blue-100 rounded-2xl p-6 hover:border-blue-200 transition-all">
               <div className="flex items-start justify-between">
                 <div>
@@ -846,6 +853,21 @@ function Dashboard() {
                 <div className="w-3 h-12 rounded-full bg-emerald-500"></div>
               </div>
             </div>
+
+            {/* Engineer says it is done; a member or the admin must accept or send it back */}
+            <Link
+              to="/task-board?filter=review"
+              className="block bg-gradient-to-br from-purple-50 to-white border border-purple-100 rounded-2xl p-6 hover:border-purple-300 transition-all"
+            >
+              <div className="flex items-start justify-between">
+                <div>
+                  <p className="text-sm font-medium text-gray-500">Waiting for review</p>
+                  <h2 className="text-4xl font-semibold text-purple-600 mt-3">{waitingReviewCount}</h2>
+                  <p className="text-xs text-purple-700 mt-2">Engineer finished, not yet accepted</p>
+                </div>
+                <div className="w-3 h-12 rounded-full bg-purple-500"></div>
+              </div>
+            </Link>
           </div>
         </div>
 
@@ -938,7 +960,7 @@ function Dashboard() {
 
             <div className="mb-4">
               <h1 className="text-5xl font-semibold text-gray-900">
-                {totalHoursThisWeek.toFixed(1)}h
+                {formatHours(totalHoursThisWeek, "0 min")}
               </h1>
               <p className="text-emerald-600 font-medium">This Week</p>
             </div>
@@ -948,7 +970,7 @@ function Dashboard() {
                 <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="#edf2f7" />
                 <XAxis dataKey="name" tick={{ fill: "#9ca3af", fontSize: 12 }} tickLine={false} axisLine={false} />
                 <YAxis tick={{ fill: "#9ca3af", fontSize: 12 }} tickLine={false} axisLine={false} />
-                <Tooltip formatter={(value) => [`${value} hrs`, "Hours"]} />
+                <Tooltip formatter={(value) => [formatHours(value, "0 min"), "Time worked"]} />
                 <Line type="monotone" dataKey="hours" stroke="#2563eb" strokeWidth={3} dot={{ r: 4 }} activeDot={{ r: 6 }} />
               </LineChart>
             </ResponsiveContainer>

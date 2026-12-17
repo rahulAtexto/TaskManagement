@@ -16,6 +16,7 @@ Timer
   left is kept in timer_remaining_s.
 """
 from datetime import datetime, timedelta
+from decimal import Decimal, ROUND_HALF_UP
 
 import models
 
@@ -134,6 +135,44 @@ def busy_engineers(db, exclude_task_id=None):
     return busy
 
 
+# ───────────────────────── project status ─────────────────────────
+def project_status(db, tasks):
+    """Status of a whole project from its engineers' tasks.
+
+    not_assigned   - no engineer yet
+    in_progress    - someone is still working (or doing rework)
+    waiting_review - every engineer pressed "I have completed"; the member
+                     (or the admin) still has to accept
+    completed      - all the work is accepted
+    Customers never see waiting_review: for them it is still in progress.
+    """
+    if not tasks:
+        return {"status": "not_assigned", "is_completed": False, "waiting_review": 0, "tasks": 0}
+    done = waiting = 0
+    for t in tasks:
+        prog = progress(db, t)
+        if prog["is_completed"]:
+            done += 1
+        elif t.completion_status == SUBMITTED:
+            waiting += 1
+    if done == len(tasks):
+        status = "completed"
+    elif done + waiting == len(tasks):
+        status = "waiting_review"
+    else:
+        status = "in_progress"
+    return {"status": status, "is_completed": status == "completed",
+            "waiting_review": waiting, "tasks": len(tasks)}
+
+
+def tasks_by_project(db, project_ids):
+    out = {pid: [] for pid in project_ids}
+    if project_ids:
+        for t in db.query(models.TaskAssignment).filter(models.TaskAssignment.project_id.in_(list(project_ids))):
+            out.setdefault(t.project_id, []).append(t)
+    return out
+
+
 # ───────────────────────── billing ─────────────────────────
 HOURS_PER_DAY = 8
 
@@ -144,7 +183,10 @@ def billed_days(hours):
 
 
 def amount(hours, rate_per_day):
-    return round(billed_days(hours) * (rate_per_day or 0), 2)
+    """Money for the hours worked, from the exact hours (not the rounded days),
+    rounded to paise the usual way (0.005 goes up)."""
+    value = Decimal(str(hours or 0)) / HOURS_PER_DAY * Decimal(str(rate_per_day or 0))
+    return float(value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
 
 # ───────────────────────── timer ─────────────────────────
@@ -197,10 +239,14 @@ def freeze_timer(task, status):
 
 
 def describe_delta(delta):
-    hours = delta.total_seconds() / 3600
-    if hours >= 24 and hours % 24 == 0:
-        return f"{int(hours // 24)} day(s)"
-    return f"{hours:g} hour(s)"
+    """How much time, for the history: "2 day(s)", "1 h 30 min", "45 min"."""
+    minutes = round(delta.total_seconds() / 60)
+    if minutes >= 24 * 60 and minutes % (24 * 60) == 0:
+        return f"{minutes // (24 * 60)} day(s)"
+    h, m = divmod(minutes, 60)
+    if h and m:
+        return f"{h} h {m} min"
+    return f"{h} h" if h else f"{m} min"
 
 
 # ───────────────────────── history ─────────────────────────

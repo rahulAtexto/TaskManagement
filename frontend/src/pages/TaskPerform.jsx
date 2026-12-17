@@ -1111,6 +1111,7 @@ import axios from "axios";
 import { useParams, useNavigate } from "react-router-dom";
 import { sendLocation, useLocationPings } from "../utils/location";
 import { TimerBadge, CustomerDeadline, WorkStatusBadge } from "../components/TaskTimer";
+import { formatHours } from "../utils/duration";
 
 const BASE_URL = "/api";
 
@@ -1541,7 +1542,7 @@ const PerformTask = () => {
                         {new Date(log.end_time).toLocaleString()}
                       </td>
                       <td className="px-6 py-4 text-sm font-medium">
-                        {log.duration_hours ? `${log.duration_hours} hrs` : "—"}
+                        {log.duration_hours ? formatHours(log.duration_hours) : "—"}
                       </td>
                       <td className="px-6 py-4 text-sm text-gray-700 break-all">
                         {log.remarks || "—"}

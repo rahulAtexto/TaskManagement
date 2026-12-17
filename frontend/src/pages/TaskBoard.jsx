@@ -29,7 +29,11 @@ export default function TaskBoard() {
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
-  const [filter, setFilter] = useState("all");
+  // ?filter=review opens straight on "Waiting for review" (link from the dashboard)
+  const [filter, setFilter] = useState(() => {
+    const f = new URLSearchParams(window.location.search).get("filter");
+    return ["all", "review", "late", "active", "completed"].includes(f) ? f : "all";
+  });
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState({});      // task id → history list
   const [forms, setForms] = useState({});    // task id → {amount, unit, endAt, note, redo:[ids]}
