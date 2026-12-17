@@ -40,24 +40,35 @@ export default function LiveSelfie({ label, file, onChange }) {
 
   const start = async () => {
     setError("");
+    if (!window.isSecureContext) {
+      setError(t("The camera only works when the site is opened with https:// or as http://localhost. Please open it that way."));
+      return;
+    }
     if (!navigator.mediaDevices?.getUserMedia) {
-      setError(t("This browser cannot open the camera. Please use Chrome or Safari on your phone (the site must open with https)."));
+      setError(t("This browser cannot open the camera. Please use Chrome, Edge or Safari."));
       return;
     }
     setStarting(true);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 960 } },
-        audio: false,
-      });
+      let stream;
+      try {
+        // phones: the front camera
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
+      } catch (first) {
+        if (first?.name === "NotAllowedError") throw first;
+        // laptops and older webcams: any camera
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      }
       streamRef.current = stream;
       setOpen(true);   // the effect below shows the stream once the <video> is on the page
     } catch (e) {
-      setError(
-        e?.name === "NotAllowedError"
-          ? t("Camera permission was refused. Please allow the camera for this site and try again.")
-          : t("Could not open the front camera.")
-      );
+      const reasons = {
+        NotAllowedError: t("Camera permission was refused. Click the camera icon in the address bar, choose Allow, then try again. On Windows also check Settings > Privacy & security > Camera."),
+        NotFoundError: t("No camera was found on this device."),
+        NotReadableError: t("The camera is being used by another app (for example Zoom, Teams or the Camera app). Close it and try again."),
+        OverconstrainedError: t("This camera does not support the requested settings."),
+      };
+      setError(reasons[e?.name] || `${t("Could not open the front camera.")} (${e?.name || "Error"}: ${e?.message || ""})`);
     } finally {
       setStarting(false);
     }

@@ -305,6 +305,12 @@ const zh = {
   "Opening camera...": "正在打开相机...",
   "Open front camera": "打开前置摄像头",
   "Live photo only, no upload": "仅限现场拍照，不能上传",
+  "The camera only works when the site is opened with https:// or as http://localhost. Please open it that way.": "只有通过 https:// 或 http://localhost 打开网站时才能使用相机，请用这种方式打开。",
+  "This browser cannot open the camera. Please use Chrome, Edge or Safari.": "此浏览器无法打开相机，请使用 Chrome、Edge 或 Safari。",
+  "Camera permission was refused. Click the camera icon in the address bar, choose Allow, then try again. On Windows also check Settings > Privacy & security > Camera.": "相机权限被拒绝。请点击地址栏中的相机图标并选择允许，然后重试。在 Windows 上还请检查 设置 > 隐私和安全性 > 相机。",
+  "No camera was found on this device.": "此设备上未找到相机。",
+  "The camera is being used by another app (for example Zoom, Teams or the Camera app). Close it and try again.": "相机正被其他应用（如 Zoom、Teams 或相机应用）使用。请关闭后重试。",
+  "This camera does not support the requested settings.": "此相机不支持所需的设置。",
   // ---- deadlines, timer and completion ----
   "{d}d {h}h {m}m": "{d}天 {h}小时 {m}分",
   "{h}h {m}m": "{h}小时 {m}分",
