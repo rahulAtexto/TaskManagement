@@ -1024,7 +1024,13 @@ async def assign_task(
                 )
         # The device is collected once per project: if that proof is already
         # approved, the next engineer can start straight away
-        device_done = any(access.stage_of(sib) == "approved" for sib in siblings)
+        # (only a real approved collection proof counts: older tasks made
+        # before device proofs existed have no stage and must not skip it)
+        device_done = bool(siblings) and db.query(models.DeviceProof).filter(
+            models.DeviceProof.assignment_id.in_([sib.id for sib in siblings]),
+            models.DeviceProof.kind != "return",
+            models.DeviceProof.status == "approved",
+        ).first() is not None
 
         # Save additional files
         saved_filenames = []
