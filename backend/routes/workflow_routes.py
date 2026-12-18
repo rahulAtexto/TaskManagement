@@ -1030,6 +1030,11 @@ def reassign_task(task_id: int, body: TaskReassign, db: Session = Depends(get_db
 
     project = db.query(models.Project).filter(models.Project.project_id == task.project_id).first()
     old_name = task.engineer_name or "engineer"
+    # The first engineer's open shift ends now (hours count only from subtask times)
+    for ex in db.query(models.ProjectExecution).filter(
+            models.ProjectExecution.task_assignment_id == task.id,
+            models.ProjectExecution.end_time.is_(None)):
+        ex.end_time = datetime.now()
     stage = "approved" if _device_done(db, task.project_id, new.id) else "collection"
     ret = {k: v for k, v in body.model_dump().items() if k != "engineer_id" and v is not None}
     if "return_mode" in ret and not ret["return_mode"].strip():
