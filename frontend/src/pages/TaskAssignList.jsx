@@ -527,7 +527,7 @@ function TaskAssignList() {
                     <th className="px-6 py-4 text-left">City</th>
                     <th className="px-6 py-4 text-left">No. of Days</th>
                     <th className="px-6 py-4 text-left">Deadline</th>
-                    <th className="px-6 py-4 text-left">Client ID</th>
+                    <th className="px-6 py-4 text-left">Client Name</th>
                     <th className="px-6 py-4 text-left">Pickup Type</th>
                     <th className="px-6 py-4 text-left">Contact Person</th>
                     <th className="px-6 py-4 text-left">Phone</th>
@@ -558,7 +558,7 @@ function TaskAssignList() {
                         <td className="px-6 py-4 text-red-600">
                           {p.deadline ? new Date(p.deadline).toLocaleDateString() : "-"}
                         </td>
-                        <td className="px-6 py-4">{p.client_id || "-"}</td>
+                        <td className="px-6 py-4">{p.client_name || "-"}</td>
                         <td className="px-6 py-4">{p.pickup_type || "-"}</td>
                         <td className="px-6 py-4">{p.contact_person || "-"}</td>
                         <td className="px-6 py-4">{p.phone || "-"}</td>
@@ -588,6 +588,7 @@ function TaskAssignList() {
                   <tr>
                     <th className="px-4 py-3 text-left">#</th>
                     <th className="px-4 py-3 text-left">Project Title</th>
+                    <th className="px-4 py-3 text-left">Client Name</th>
                     <th className="px-4 py-3 text-left">Engineer Name</th>
                     <th className="px-4 py-3 text-left">Test Rate</th>
                     <th className="px-4 py-3 text-left">Return Mode</th>
@@ -602,7 +603,7 @@ function TaskAssignList() {
                 <tbody>
                   {assignedTasks.length === 0 ? (
                     <tr>
-                      <td colSpan="11" className="text-center py-12 text-gray-500">
+                      <td colSpan="12" className="text-center py-12 text-gray-500">
                         No assigned tasks yet
                       </td>
                     </tr>
@@ -611,6 +612,7 @@ function TaskAssignList() {
                       <tr key={task.id} className="border-t hover:bg-blue-50/40">
                         <td className="px-4 py-3">{index + 1}</td>
                         <td className="px-4 py-3 font-medium">{task.project_id}</td>
+                        <td className="px-4 py-3">{task.client_name || "-"}</td>
                         <td className="px-4 py-3 font-medium">{task.engineer_name}</td>
                         <td className="px-4 py-3">₹ {task.test_rate || 0}</td>
                         <td className="px-4 py-3">{task.return_mode || "-"}</td>

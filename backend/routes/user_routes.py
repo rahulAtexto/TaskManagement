@@ -2929,6 +2929,7 @@ def get_unassigned_projects(
     """Returns unassigned projects this person may see"""
     access.require_role(current_user, SUPERADMIN, MEMBER)
     all_projects = access.projects_query(db, current_user).all()
+    clients = {c.client_id: c.client_name for c in db.query(models.Client).all()}
 
     unassigned = []
     for p in all_projects:
@@ -2949,6 +2950,7 @@ def get_unassigned_projects(
                 "no_of_days": getattr(p, "no_of_days", None),
                 "deadline": p.deadline,
                 "client_id": getattr(p, "client_id", None),
+                "client_name": clients.get(getattr(p, "client_id", None)),
                 "pickup_type": getattr(p, "pickup_type", None),
                 "contact_person": getattr(p, "contact_person", None),
                 "phone": getattr(p, "phone", None),
@@ -2974,12 +2976,16 @@ def get_assigned_tasks(
         raise HTTPException(status_code=403, detail="Clients cannot view assigned tasks")
 
     assignments = access.assignments_query(db, current_user).all()
+    clients = {c.client_id: c.client_name for c in db.query(models.Client).all()}
+    project_client = {p.project_id: p.client_id for p in db.query(models.Project.project_id, models.Project.client_id).filter(
+        models.Project.project_id.in_({a.project_id for a in assignments}))} if assignments else {}
 
     result = []
     for a in assignments:
         result.append({
             "id": a.id,
             "project_id": a.project_id,
+            "client_name": clients.get(project_client.get(a.project_id)),
             "stage": access.stage_of(a),
             "engineer_id": a.engineer_id,
             "engineer_name": a.engineer_name,
