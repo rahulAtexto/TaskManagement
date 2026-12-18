@@ -1898,6 +1898,8 @@ def get_assigned_tasks(
     clients = {c.client_id: c.client_name for c in db.query(models.Client).filter(
         models.Client.client_id.in_({p.client_id for p in projects.values()} or {0})).all()}
     subtask_names = {s.id: s.subtask_name for s in db.query(models.SubTask).all()}
+    member_names = {u.id: u.name for u in db.query(models.User).filter(
+        models.User.id.in_({a.member_id for a in assignments if a.member_id} or {0})).all()}
 
     result = []
 
@@ -1945,6 +1947,10 @@ def get_assigned_tasks(
             "project_type": proj.project_type if proj else None,
             "service": proj.service if proj else None,
             "client_name": clients.get(proj.client_id) if proj else None,
+            "member_id": a.member_id,
+            "member_name": member_names.get(a.member_id),
+            "is_started": latest_execution is not None,
+            **_reassign_info(db, a),
             # the subtasks given to this engineer, in order, and whether each is done
             "subtask_list": [
                 {"id": sid, "name": subtask_names.get(sid, f"Subtask {sid}"), "done": sid in prog["done_ids"]}

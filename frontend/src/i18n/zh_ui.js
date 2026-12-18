@@ -179,6 +179,7 @@ const zhUi = {
   "Retest Rate / Day": "复测日费率",
   "Extra permissions (optional)": "额外权限（可选）",
   "Works under (Tionix member)": "所属 Tionix 成员",
+  "Tionix Member": "Tionix 成员",
   "Please choose the new engineer": "请选择新工程师",
   "Could not change the engineer": "无法更换工程师",
   "Unfinished subtasks handed over": "未完成的子任务已移交",
