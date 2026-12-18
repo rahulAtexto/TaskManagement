@@ -323,6 +323,8 @@ const zh = {
   "Project updated": "项目已更新",
   "You are editing this project. Tasks already assigned on it keep working, also if you change the title.": "您正在编辑此项目。即使更改标题，已分配的任务也会继续正常工作。",
   "Subtasks": "子任务",
+  "Tionix member for this task": "负责此任务的 Tionix 成员",
+  "This member manages the task: approves the device proof, timer and completion.": "该成员负责此任务：审核设备凭证、计时和完成。",
   // ---- deadlines, timer and completion ----
   "{d}d {h}h {m}m": "{d}天 {h}小时 {m}分",
   "{h}h {m}m": "{h}小时 {m}分",

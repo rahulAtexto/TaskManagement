@@ -690,6 +690,16 @@ function TaskAssign() {
   const [clients, setClients] = useState([]);
   const [selectedEngineerId, setSelectedEngineerId] = useState("");
   const [selectedEngineerName, setSelectedEngineerName] = useState("");
+  // Super Admin chooses which Tionix member manages the task
+  const isSuperAdmin = localStorage.getItem("role") === "superadmin";
+  const [members, setMembers] = useState([]);
+  const [selectedMemberId, setSelectedMemberId] = useState("");
+  useEffect(() => {
+    if (!isSuperAdmin) return;
+    axios.get("/api/members", { headers: { Authorization: `Bearer ${localStorage.getItem("token")}` } })
+      .then((r) => setMembers(r.data || []))
+      .catch(() => setMembers([]));
+  }, [isSuperAdmin]);
   const [rate, setRate] = useState("");
   const [returnMode, setReturnMode] = useState("");
   const [returnAddress, setReturnAddress] = useState("");
@@ -1049,6 +1059,7 @@ useEffect(() => {
     payload.append("project_id", project?.project_id || "");
     payload.append("engineer_id", parseInt(selectedEngineerId));
     payload.append("engineer_name", selectedEngineerName || "");
+    if (isSuperAdmin && selectedMemberId) payload.append("member_id", parseInt(selectedMemberId));
     payload.append("test_rate", rate ? parseFloat(rate) : 0);
     payload.append("return_mode", returnMode);
     payload.append("return_address", returnAddress || "");
@@ -1089,6 +1100,7 @@ useEffect(() => {
       setRate("");
       setSelectedEngineerId("");
       setSelectedEngineerName("");
+      setSelectedMemberId("");
       setAdditionalNotes("");
       setAdditionalAttachments([]);
       setFilePreview([]);
@@ -1291,6 +1303,7 @@ useEffect(() => {
                   const eng = engineers.find(en => String(en.id) === val);
                   if (eng) {
                     setSelectedEngineerName(eng.name);
+                    setSelectedMemberId(eng.manager_id ? String(eng.manager_id) : "");
                     setRate(derivedTestType === "Field Test" ? (eng.ft_test_rate_per_day || 0) : (eng.retest_rate_per_day || 0));
                   }
                 }}
@@ -1318,6 +1331,20 @@ useEffect(() => {
       className="w-full px-4 py-3 bg-gray-100 border border-gray-300 rounded-xl"
     />
   </div>
+              {isSuperAdmin && (
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">{t("Tionix member for this task")}</label>
+                  <select
+                    value={selectedMemberId}
+                    onChange={(e) => setSelectedMemberId(e.target.value)}
+                    className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:border-blue-500"
+                  >
+                    <option value="">{t("Choose member")}</option>
+                    {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                  </select>
+                  <p className="text-xs text-gray-500 mt-1">{t("This member manages the task: approves the device proof, timer and completion.")}</p>
+                </div>
+              )}
             </div>
 
             <div className="bg-white p-6 rounded-2xl shadow space-y-4">

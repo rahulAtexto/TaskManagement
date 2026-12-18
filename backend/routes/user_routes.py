@@ -1009,6 +1009,7 @@ async def assign_task(
     subtask_ids: Optional[str] = Form(None),        # JSON list of subtask ids
     timer_amount: Optional[float] = Form(None),     # member's time limit, e.g. 8 ...
     timer_unit: str = Form("hours"),                # ... hours or days
+    member_id: Optional[int] = Form(None),          # Super Admin: member who manages the task
     db: Session = Depends(get_db),
     current_user = Depends(require_permission("task_assign"))
 ):
@@ -1033,7 +1034,10 @@ async def assign_task(
             raise HTTPException(status_code=400, detail="Invalid or inactive engineer")
 
         if role_of(current_user) == SUPERADMIN:
-            member_id = project_row.member_id or engineer.manager_id
+            if member_id:
+                validate_member(db, member_id)
+            else:
+                member_id = project_row.member_id or engineer.manager_id
         else:
             member_id = current_user.id
 
