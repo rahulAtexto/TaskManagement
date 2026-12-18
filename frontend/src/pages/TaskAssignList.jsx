@@ -645,7 +645,9 @@ function TaskAssignList() {
                               Change engineer
                             </button>
                           ) : (
-                            <span className="text-xs text-gray-400">Completed</span>
+                            <span className="text-xs text-gray-400">
+                              {["submitted", "accepted"].includes(task.completion_status) ? "Completed" : "Started"}
+                            </span>
                           )}
                         </td>
                       </tr>

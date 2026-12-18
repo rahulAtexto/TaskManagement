@@ -993,13 +993,12 @@ def _device_done(db, project_id, engineer_id):
 @router.post("/tasks/{task_id}/reassign")
 def reassign_task(task_id: int, body: TaskReassign, db: Session = Depends(get_db),
                   current_user=Depends(get_current_user)):
-    """Give a task to another engineer.
+    """Give a task that has not started to another engineer.
 
-    Nothing finished yet: the task itself moves to the new engineer.
-    Some subtasks finished: those stay with the first engineer, and the
-    unfinished ones go to the new engineer as a new task.
-    The new engineer collects the device first, unless he already had his own
-    collection proof approved on this project."""
+    Only while the engineer has not begun any subtask. Once work has begun
+    the task (and its billing) stays with that engineer. The new engineer
+    collects the device first, unless he already had his own collection
+    proof approved on this project."""
     access.require_role(current_user, SUPERADMIN, MEMBER)
     task = access.get_assignment(db, current_user, task_id)
     if task.completion_status in (tl.SUBMITTED, tl.ACCEPTED):
@@ -1017,16 +1016,9 @@ def reassign_task(task_id: int, body: TaskReassign, db: Session = Depends(get_db
     if busy_on is not None:
         raise HTTPException(400, f"{new.name} is still working on project {busy_on}. "
                                  "Choose an engineer who is free.")
-    running = tl.running_subtask(db, task.id)
-    if running is not None:
-        raise HTTPException(400, f"{task.engineer_name or 'The engineer'} is working on a subtask right now. "
-                                 "Ask them to end it first, then move the task.")
-
-    assigned = tl.assigned_subtask_ids(db, task.id)
-    done = tl.done_subtask_ids(db, task) & set(assigned)
-    remaining = [sid for sid in assigned if sid not in done]
-    if assigned and not remaining:
-        raise HTTPException(400, "Every subtask of this task is already done, so there is nothing to move")
+    if tl.subtask_begun(db, task.id):
+        raise HTTPException(400, f"{task.engineer_name or 'The engineer'} has already started this task, "
+                                 "so it stays with them. Only tasks that have not started can be moved.")
 
     project = db.query(models.Project).filter(models.Project.project_id == task.project_id).first()
     old_name = task.engineer_name or "engineer"
@@ -1040,58 +1032,26 @@ def reassign_task(task_id: int, body: TaskReassign, db: Session = Depends(get_db
     if "return_mode" in ret and not ret["return_mode"].strip():
         raise HTTPException(400, "Please choose the return mode")
 
-    if not done:
-        # Not started: the same task moves to the new engineer
-        for p in db.query(models.DeviceProof).filter(
-                models.DeviceProof.assignment_id == task.id,
-                models.DeviceProof.status == "submitted"):
-            p.status = "rejected"
-            p.review_note = "Task moved to another engineer"
-        left = None
-        if task.timer_status in ("running", "waiting", "paused"):
-            if task.timer_status == "running" and task.timeline_end:
-                left = (task.timeline_end - datetime.utcnow()).total_seconds()
-            else:
-                left = task.timer_remaining_s or 0
-        task.engineer_id = new.id
-        task.engineer_name = new.name
-        task.test_rate = _rate_for(new, project)
-        task.stage = stage
-        for k, v in ret.items():
-            setattr(task, k, v)
-        if left is not None:
-            tl.start_timer(task, timedelta(seconds=max(int(left), 0)))
-        tl.log(db, task, "reassigned", current_user, f"{old_name} → {new.name}")
-        db.commit()
-        return {"message": f"Task moved to {new.name}", "id": task.id, "moved": "task"}
-
-    # Started: unfinished subtasks go to the new engineer as a new task
-    new_task = models.TaskAssignment(
-        project_id=task.project_id,
-        engineer_id=new.id,
-        engineer_name=new.name,
-        test_rate=_rate_for(new, project),
-        return_mode=ret.get("return_mode", task.return_mode),
-        return_address=ret.get("return_address", task.return_address),
-        return_contact=ret.get("return_contact", task.return_contact),
-        return_mobile=ret.get("return_mobile", task.return_mobile),
-        return_email=ret.get("return_email", task.return_email),
-        additional_notes=task.additional_notes,
-        additional_attachments=task.additional_attachments,
-        member_id=task.member_id,
-        stage=stage,
-    )
-    db.add(new_task)
-    db.flush()
-    db.execute(models.task_assignment_subtasks.delete().where(
-        (models.task_assignment_subtasks.c.assignment_id == task.id)
-        & (models.task_assignment_subtasks.c.subtask_id.in_(remaining))))
-    for sid in remaining:
-        db.execute(models.task_assignment_subtasks.insert().values(assignment_id=new_task.id, subtask_id=sid))
-    names = {s.id: s.subtask_name for s in db.query(models.SubTask).filter(models.SubTask.id.in_(remaining))}
-    listing = ", ".join(names.get(i, str(i)) for i in remaining)
-    tl.log(db, task, "handed_over", current_user, f"{listing} → {new.name}")
-    tl.log(db, new_task, "handed_over", current_user, f"from {old_name}: {listing}")
+    for p in db.query(models.DeviceProof).filter(
+            models.DeviceProof.assignment_id == task.id,
+            models.DeviceProof.status == "submitted"):
+        p.status = "rejected"
+        p.review_note = "Task moved to another engineer"
+    left = None
+    if task.timer_status in ("running", "waiting", "paused"):
+        if task.timer_status == "running" and task.timeline_end:
+            left = (task.timeline_end - datetime.utcnow()).total_seconds()
+        else:
+            left = task.timer_remaining_s or 0
+    task.engineer_id = new.id
+    task.engineer_name = new.name
+    task.test_rate = _rate_for(new, project)
+    task.stage = stage
+    for k, v in ret.items():
+        setattr(task, k, v)
+    if left is not None:
+        tl.start_timer(task, timedelta(seconds=max(int(left), 0)))
+    tl.log(db, task, "reassigned", current_user, f"{old_name} → {new.name}")
     db.commit()
-    return {"message": f"{len(remaining)} unfinished subtask(s) moved to {new.name}",
-            "id": new_task.id, "moved": "subtasks"}
+    return {"message": f"Task moved to {new.name}", "id": task.id, "moved": "task"}
+

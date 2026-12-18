@@ -2980,8 +2980,10 @@ def _reassign_info(db, a):
     ids = tl.assigned_subtask_ids(db, a.id)
     done = tl.done_subtask_ids(db, a) & set(ids)
     finished = a.completion_status in (tl.SUBMITTED, tl.ACCEPTED) or (bool(ids) and len(done) >= len(ids))
-    return {"subtask_count": len(ids), "done_count": len(done),
-            "completion_status": a.completion_status, "can_reassign": not finished}
+    begun = tl.subtask_begun(db, a.id)
+    # Only a task that has not started (no subtask begun) can go to another engineer
+    return {"subtask_count": len(ids), "done_count": len(done), "subtask_begun": begun,
+            "completion_status": a.completion_status, "can_reassign": not finished and not begun}
 
 
 @router.get("/task-assignments")

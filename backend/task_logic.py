@@ -69,6 +69,14 @@ def done_subtask_ids(db, task):
     return done
 
 
+def subtask_begun(db, task_id):
+    """True once the engineer has started any subtask of this task."""
+    return db.query(models.ProjectSubtaskExecution.subtask_execution_id).join(
+        models.ProjectExecution,
+        models.ProjectSubtaskExecution.execution_id == models.ProjectExecution.execution_id,
+    ).filter(models.ProjectExecution.task_assignment_id == task_id).first() is not None
+
+
 def running_subtask(db, task_id):
     return db.query(models.ProjectSubtaskExecution).join(
         models.ProjectExecution,

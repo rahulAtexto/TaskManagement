@@ -38,7 +38,8 @@ function TaskManageList() {
         allTasks.forEach((task) => {
           if (task.is_completed === true || task.end_time) {
             completed.push(task);
-          } else if (task.is_started === true || task.start_time || task.done_count > 0 || task.completion_status) {
+          } else if (task.subtask_begun || task.done_count > 0 || task.completion_status) {
+            // started = the engineer has begun a subtask; it then stays with him
             inProgress.push(task);
           } else {
             notStarted.push(task);
@@ -171,12 +172,11 @@ function TaskManageList() {
                     <th className="px-6 py-4 text-left">Project Type</th>
                     <th className="px-6 py-4 text-left">Rate</th>
                     <th className="px-6 py-4 text-center">Status</th>
-                    <th className="px-6 py-4 text-center">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {inProgressTasks.length === 0 ? (
-                    <tr><td colSpan="8" className="text-center py-12 text-gray-500">No tasks in progress</td></tr>
+                    <tr><td colSpan="7" className="text-center py-12 text-gray-500">No tasks in progress</td></tr>
                   ) : (
                     inProgressTasks.map((task, index) => (
                       <tr key={task.id} className="border-t hover:bg-blue-50/40">
@@ -190,14 +190,6 @@ function TaskManageList() {
                           <span className="bg-yellow-100 text-yellow-700 px-3 py-1 rounded-full text-xs font-medium">
                             IN PROGRESS
                           </span>
-                        </td>
-                        <td className="px-6 py-4 text-center">
-                          {canMove && task.can_reassign && (
-                            <button onClick={() => setMoving(task)}
-                              className="px-3 py-1.5 bg-blue-600 text-white rounded-lg text-xs hover:bg-blue-700 whitespace-nowrap">
-                              Change engineer
-                            </button>
-                          )}
                         </td>
                       </tr>
                     ))

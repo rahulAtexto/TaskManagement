@@ -187,6 +187,8 @@ const zhUi = {
   "Nothing is done yet, so the whole task moves to the new engineer.": "尚未完成任何子任务，整个任务将交给新工程师。",
   "New engineer *": "新工程师 *",
   "Change engineer": "更换工程师",
+  "The task has not started, so it moves to the new engineer, and the billing goes to him.": "任务尚未开始，将交给新工程师，计费也归新工程师。",
+  "The new engineer collects the device first, unless he already did on this project.": "新工程师需先领取设备，除非他已在此项目中领取过。",
   "New tasks will go to the new member. Tasks already assigned stay with the old member.": "新任务将交给新成员，已分配的任务仍由原成员负责。",
   "Please choose the Tionix member this engineer works under": "请选择该工程师所属的 Tionix 成员",
   "Fill all required fields to create a new user": "填写所有必填项以创建新用户",

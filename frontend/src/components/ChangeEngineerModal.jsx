@@ -6,8 +6,7 @@ import { usePopup } from "../utils/PopupContext";
  * "Change engineer" popup, used on Task Assign List and Manage Task List.
  * task needs: id, project_id, engineer_id, engineer_name, done_count,
  * subtask_count and the return_* fields.
- * Nothing done yet: the whole task moves. Some subtasks done: only the
- * unfinished ones go to the new engineer (the server decides).
+ * Only for a task that has not started: the whole task moves.
  */
 export default function ChangeEngineerModal({ task, onClose, onDone }) {
   const { showPopup } = usePopup();
@@ -55,8 +54,6 @@ export default function ChangeEngineerModal({ task, onClose, onDone }) {
     }
   };
 
-  const done = task.done_count || 0;
-  const total = task.subtask_count || 0;
   const input = "w-full bg-gray-50 border px-3 py-2 rounded-lg";
 
   return (
@@ -66,10 +63,8 @@ export default function ChangeEngineerModal({ task, onClose, onDone }) {
         <p className="text-sm text-gray-600">
           <span translate="no">{task.project_id}</span> — now with <b translate="no">{task.engineer_name}</b>
         </p>
-        <div className={`text-sm rounded-lg px-3 py-2 ${done > 0 ? "bg-amber-50 text-amber-800" : "bg-blue-50 text-blue-800"}`}>
-          {done > 0
-            ? `${done} of ${total} subtask(s) are done. They stay with ${task.engineer_name}; the ${total - done} unfinished subtask(s) go to the new engineer as a new task.`
-            : "Nothing is done yet, so the whole task moves to the new engineer."}
+        <div className="text-sm rounded-lg px-3 py-2 bg-blue-50 text-blue-800">
+          The task has not started, so it moves to the new engineer, and the billing goes to him.
           {" "}The new engineer collects the device first, unless he already did on this project.
         </div>
 
