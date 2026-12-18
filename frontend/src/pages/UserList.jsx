@@ -346,9 +346,18 @@ function UserList() {
     is_active: true,
   });
 
+  const isSuper = localStorage.getItem("role") === "superadmin";
+  const [members, setMembers] = useState([]);
+  const [origManager, setOrigManager] = useState(null);
+
   useEffect(() => {
     loadUsers();
     fetchCurrentUserPermissions();
+    if (isSuper) {
+      axios.get("/api/members", { headers: { Authorization: `Bearer ${localStorage.getItem("token")}` } })
+        .then((r) => setMembers(r.data || []))
+        .catch(() => setMembers([]));
+    }
   }, []);
 
   const loadUsers = async () => {
@@ -417,7 +426,9 @@ function UserList() {
       ft_test_rate_per_day: item.ft_test_rate_per_day || "",
       retest_rate_per_day: item.retest_rate_per_day || "",
       is_active: item.is_active ?? true,
+      manager_id: item.manager_id ? String(item.manager_id) : "",
     });
+    setOrigManager(item.manager_id || null);
   };
 
   const updateUser = async () => {
@@ -436,6 +447,9 @@ function UserList() {
           : null,
         is_active: form.is_active,
       };
+      if (isSuper && form.user_type === "engineer" && form.manager_id) {
+        payload.manager_id = Number(form.manager_id);
+      }
 
       await axios.put(
         `/api/users/${editingId}`,
@@ -595,6 +609,25 @@ function UserList() {
                   className="w-full bg-gray-50 border px-3 py-2 rounded-lg"
                 />
               </>
+            )}
+
+            {isSuper && form.user_type === "engineer" && (
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Works under (Tionix member)</label>
+                <select
+                  value={form.manager_id || ""}
+                  onChange={(e) => setForm({ ...form, manager_id: e.target.value })}
+                  className="w-full bg-gray-50 border px-3 py-2 rounded-lg"
+                >
+                  <option value="">Choose member</option>
+                  {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                </select>
+                {origManager && form.manager_id && Number(form.manager_id) !== origManager && (
+                  <p className="text-xs text-amber-700 mt-1">
+                    New tasks will go to the new member. Tasks already assigned stay with the old member.
+                  </p>
+                )}
+              </div>
             )}
 
             <label className="flex items-center gap-2">

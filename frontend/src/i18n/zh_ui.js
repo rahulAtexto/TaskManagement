@@ -179,6 +179,7 @@ const zhUi = {
   "Retest Rate / Day": "复测日费率",
   "Extra permissions (optional)": "额外权限（可选）",
   "Works under (Tionix member)": "所属 Tionix 成员",
+  "New tasks will go to the new member. Tasks already assigned stay with the old member.": "新任务将交给新成员，已分配的任务仍由原成员负责。",
   "Please choose the Tionix member this engineer works under": "请选择该工程师所属的 Tionix 成员",
   "Fill all required fields to create a new user": "填写所有必填项以创建新用户",
   "Manage users and their details": "管理用户及其信息",
