@@ -3006,6 +3006,7 @@ def get_assigned_tasks(
             "id": a.id,
             "project_id": a.project_id,
             "client_name": clients.get(project_client.get(a.project_id)),
+            "member_id": a.member_id,
             "stage": access.stage_of(a),
             **_reassign_info(db, a),
             "engineer_id": a.engineer_id,

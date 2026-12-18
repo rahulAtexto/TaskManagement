@@ -33,6 +33,7 @@ from routes.user_routes import (
     limiter,
     pwd_context,
     UPLOAD_DIR as USER_UPLOAD_DIR,   # the Documents folder, served at /Documents/
+    validate_member,
 )
 
 router = APIRouter(prefix="/api", tags=["Workflow"])
@@ -965,7 +966,8 @@ def review_completion(task_id: int, body: CompletionReview, db: Session = Depend
 
 # ───────────────────────── change the engineer of a task ─────────────────────────
 class TaskReassign(BaseModel):
-    engineer_id: int
+    engineer_id: Optional[int] = None    # new engineer (leave empty to keep him)
+    member_id: Optional[int] = None      # new Tionix member: Super Admin only
     return_mode: Optional[str] = None
     return_address: Optional[str] = None
     return_contact: Optional[str] = None
@@ -993,7 +995,8 @@ def _device_done(db, project_id, engineer_id):
 @router.post("/tasks/{task_id}/reassign")
 def reassign_task(task_id: int, body: TaskReassign, db: Session = Depends(get_db),
                   current_user=Depends(get_current_user)):
-    """Give a task that has not started to another engineer.
+    """Give a task that has not started to another engineer and/or (Super
+    Admin only) to another Tionix member.
 
     Only while the engineer has not begun any subtask. Once work has begun
     the task (and its billing) stays with that engineer. The new engineer
@@ -1003,6 +1006,23 @@ def reassign_task(task_id: int, body: TaskReassign, db: Session = Depends(get_db
     task = access.get_assignment(db, current_user, task_id)
     if task.completion_status in (tl.SUBMITTED, tl.ACCEPTED):
         raise HTTPException(400, "This task is already completed, so it can't be moved")
+    if tl.subtask_begun(db, task.id):
+        raise HTTPException(400, f"{task.engineer_name or 'The engineer'} has already started this task, "
+                                 "so it stays with them. Only tasks that have not started can be moved.")
+    member = None
+    if body.member_id and body.member_id != task.member_id:
+        if role_of(current_user) != SUPERADMIN:
+            raise HTTPException(403, "Only the Super Admin can change the Tionix member")
+        member = validate_member(db, body.member_id)
+    if body.engineer_id in (None, task.engineer_id):
+        if member is None:
+            raise HTTPException(400, "Please choose a new engineer or a new Tionix member")
+        old_member = db.query(models.User).filter(models.User.id == task.member_id).first()
+        task.member_id = member.id
+        tl.log(db, task, "member_changed", current_user,
+               f"{getattr(old_member, 'name', None) or '-'} → {member.name}")
+        db.commit()
+        return {"message": f"Task moved to {member.name}", "id": task.id, "moved": "member"}
     new = access.users_query(db, current_user).filter(
         models.User.id == body.engineer_id,
         models.User.user_type == ENGINEER,
@@ -1010,16 +1030,10 @@ def reassign_task(task_id: int, body: TaskReassign, db: Session = Depends(get_db
     ).first()
     if not new:
         raise HTTPException(400, "Please choose a valid active engineer")
-    if new.id == task.engineer_id:
-        raise HTTPException(400, "This engineer already has the task")
     busy_on = tl.busy_engineers(db).get(new.id)
     if busy_on is not None:
         raise HTTPException(400, f"{new.name} is still working on project {busy_on}. "
                                  "Choose an engineer who is free.")
-    if tl.subtask_begun(db, task.id):
-        raise HTTPException(400, f"{task.engineer_name or 'The engineer'} has already started this task, "
-                                 "so it stays with them. Only tasks that have not started can be moved.")
-
     project = db.query(models.Project).filter(models.Project.project_id == task.project_id).first()
     old_name = task.engineer_name or "engineer"
     # The first engineer's open shift ends now (hours count only from subtask times)
@@ -1052,6 +1066,13 @@ def reassign_task(task_id: int, body: TaskReassign, db: Session = Depends(get_db
     if left is not None:
         tl.start_timer(task, timedelta(seconds=max(int(left), 0)))
     tl.log(db, task, "reassigned", current_user, f"{old_name} → {new.name}")
+    msg = f"Task moved to {new.name}"
+    if member is not None:
+        old_member = db.query(models.User).filter(models.User.id == task.member_id).first()
+        task.member_id = member.id
+        tl.log(db, task, "member_changed", current_user,
+               f"{getattr(old_member, 'name', None) or '-'} → {member.name}")
+        msg += f" (Tionix member: {member.name})"
     db.commit()
-    return {"message": f"Task moved to {new.name}", "id": task.id, "moved": "task"}
+    return {"message": msg, "id": task.id, "moved": "task"}
 

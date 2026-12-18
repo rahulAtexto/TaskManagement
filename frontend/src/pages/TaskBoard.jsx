@@ -16,6 +16,7 @@ const ACTION_LABELS = {
   accepted: "Accepted as completed",
   deadline_extended: "Deadline extended by customer",
   reassigned: "Engineer changed",
+  member_changed: "Tionix member changed",
   handed_over: "Unfinished subtasks handed over",
 };
 
