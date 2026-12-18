@@ -15,6 +15,8 @@ const ACTION_LABELS = {
   rework: "Sent back for rework",
   accepted: "Accepted as completed",
   deadline_extended: "Deadline extended by customer",
+  reassigned: "Engineer changed",
+  handed_over: "Unfinished subtasks handed over",
 };
 
 /**

@@ -435,6 +435,13 @@ function TaskAssignList() {
   const [unassignedProjects, setUnassignedProjects] = useState([]);
   const [assignedTasks, setAssignedTasks] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [reload, setReload] = useState(0);
+  // "Change engineer" popup
+  const [moving, setMoving] = useState(null);           // the task being moved
+  const [moveForm, setMoveForm] = useState({});
+  const [engineers, setEngineers] = useState([]);
+  const [busy, setBusy] = useState({});
+  const [saving, setSaving] = useState(false);
   const { showPopup } = usePopup();
 
   const token = localStorage.getItem("token");
@@ -466,7 +473,48 @@ function TaskAssignList() {
     };
 
     loadData();
-  }, [token]);
+  }, [token, reload]);
+
+  const openMove = async (task) => {
+    setMoving(task);
+    setMoveForm({
+      engineer_id: "",
+      return_mode: task.return_mode || "",
+      return_address: task.return_address || "",
+      return_contact: task.return_contact || "",
+      return_mobile: task.return_mobile || "",
+      return_email: task.return_email || "",
+    });
+    try {
+      const [u, b] = await Promise.all([
+        axios.get(`${BASE_URL}/users`, authHeader),
+        axios.get(`${BASE_URL}/engineer-availability`, authHeader),
+      ]);
+      setEngineers((u.data || []).filter((x) => x.user_type === "engineer" && x.is_active));
+      setBusy(b.data?.busy || {});
+    } catch (err) {
+      showPopup("Failed to load engineers", { type: "error" });
+    }
+  };
+
+  const saveMove = async () => {
+    if (!moveForm.engineer_id) {
+      showPopup("Please choose the new engineer", { type: "error" });
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await axios.post(`${BASE_URL}/tasks/${moving.id}/reassign`,
+        { ...moveForm, engineer_id: Number(moveForm.engineer_id) }, authHeader);
+      showPopup(res.data?.message || "Engineer changed", { type: "success" });
+      setMoving(null);
+      setReload((n) => n + 1);
+    } catch (err) {
+      showPopup(err.response?.data?.detail || "Could not change the engineer", { type: "error" });
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
 <div className="min-h-screen p-6 relative z-10">
@@ -598,12 +646,13 @@ function TaskAssignList() {
                     <th className="px-4 py-3 text-left">Return Email</th>
                     <th className="px-4 py-3 text-left">Assigned At</th>
                     <th className="px-4 py-3 text-center">Status</th>
+                    <th className="px-4 py-3 text-center">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {assignedTasks.length === 0 ? (
                     <tr>
-                      <td colSpan="12" className="text-center py-12 text-gray-500">
+                      <td colSpan="13" className="text-center py-12 text-gray-500">
                         No assigned tasks yet
                       </td>
                     </tr>
@@ -627,6 +676,21 @@ function TaskAssignList() {
                           <span className="bg-green-100 text-green-700 px-3 py-1 rounded-full text-xs font-medium">
                             ASSIGNED
                           </span>
+                          {task.subtask_count > 0 && (
+                            <div className="text-xs text-gray-500 mt-1">{task.done_count}/{task.subtask_count} done</div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          {task.can_reassign ? (
+                            <button
+                              onClick={() => openMove(task)}
+                              className="px-3 py-1.5 bg-blue-600 text-white rounded-lg text-xs hover:bg-blue-700 whitespace-nowrap"
+                            >
+                              Change engineer
+                            </button>
+                          ) : (
+                            <span className="text-xs text-gray-400">Completed</span>
+                          )}
                         </td>
                       </tr>
                     ))
@@ -637,6 +701,79 @@ function TaskAssignList() {
           </div>
         )}
       </div>
+
+      {/* Change engineer popup */}
+      {moving && (
+        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <h2 className="text-xl font-semibold">Change engineer</h2>
+            <p className="text-sm text-gray-600">
+              <span translate="no">{moving.project_id}</span> — now with <b translate="no">{moving.engineer_name}</b>
+            </p>
+            <div className={`text-sm rounded-lg px-3 py-2 ${moving.done_count > 0 ? "bg-amber-50 text-amber-800" : "bg-blue-50 text-blue-800"}`}>
+              {moving.done_count > 0
+                ? `${moving.done_count} of ${moving.subtask_count} subtask(s) are done. They stay with ${moving.engineer_name}; the ${moving.subtask_count - moving.done_count} unfinished subtask(s) go to the new engineer as a new task.`
+                : "Nothing is done yet, so the whole task moves to the new engineer."}
+              {" "}The new engineer collects the device first, unless he already did on this project.
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">New engineer *</label>
+              <select
+                value={moveForm.engineer_id}
+                onChange={(e) => setMoveForm({ ...moveForm, engineer_id: e.target.value })}
+                className="w-full bg-gray-50 border px-3 py-2 rounded-lg"
+              >
+                <option value="">Select Engineer</option>
+                {engineers.filter((e) => e.id !== moving.engineer_id).map((e) => {
+                  const b = busy[String(e.id)];
+                  return (
+                    <option key={e.id} value={e.id} disabled={b !== undefined}>
+                      {b !== undefined ? `${e.name} (🔒 ${b})` : e.name}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-sm font-medium text-gray-700">Return Details</label>
+              <select
+                value={moveForm.return_mode}
+                onChange={(e) => setMoveForm({ ...moveForm, return_mode: e.target.value })}
+                className="w-full bg-gray-50 border px-3 py-2 rounded-lg"
+              >
+                <option value="">Return Mode</option>
+                <option value="By Hand">By Hand</option>
+                <option value="Courier">Courier</option>
+              </select>
+              {[["return_address", "Address"], ["return_contact", "Contact Person Name"],
+                ["return_mobile", "Mobile Number"], ["return_email", "Email"]].map(([k, ph]) => (
+                <input
+                  key={k}
+                  placeholder={ph}
+                  value={moveForm[k]}
+                  onChange={(e) => setMoveForm({ ...moveForm, [k]: e.target.value })}
+                  className="w-full bg-gray-50 border px-3 py-2 rounded-lg"
+                />
+              ))}
+            </div>
+
+            <div className="flex justify-end gap-3 pt-2">
+              <button onClick={() => setMoving(null)} className="px-5 py-2 bg-gray-300 rounded-lg hover:bg-gray-400">
+                Cancel
+              </button>
+              <button
+                onClick={saveMove}
+                disabled={saving}
+                className="px-5 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50"
+              >
+                {saving ? "Saving..." : "Change engineer"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

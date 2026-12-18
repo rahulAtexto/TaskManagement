@@ -2970,6 +2970,14 @@ def get_unassigned_projects(
 
 
 # ====================== FULL ASSIGNED TASKS (ALL COLUMNS) ======================
+def _reassign_info(db, a):
+    ids = tl.assigned_subtask_ids(db, a.id)
+    done = tl.done_subtask_ids(db, a) & set(ids)
+    finished = a.completion_status in (tl.SUBMITTED, tl.ACCEPTED) or (bool(ids) and len(done) >= len(ids))
+    return {"subtask_count": len(ids), "done_count": len(done),
+            "completion_status": a.completion_status, "can_reassign": not finished}
+
+
 @router.get("/task-assignments")
 def get_assigned_tasks(
     db: Session = Depends(get_db),
@@ -2991,6 +2999,7 @@ def get_assigned_tasks(
             "project_id": a.project_id,
             "client_name": clients.get(project_client.get(a.project_id)),
             "stage": access.stage_of(a),
+            **_reassign_info(db, a),
             "engineer_id": a.engineer_id,
             "engineer_name": a.engineer_name,
             "test_rate": a.test_rate,
