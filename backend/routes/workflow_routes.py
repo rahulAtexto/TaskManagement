@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 import access
 import models
 import task_logic as tl
+from watermark import add_watermark
 from access import CLIENT, ENGINEER, MEMBER, SUPERADMIN, role_of
 from routes.user_routes import (
     check_user_id_username_conflict,
@@ -560,6 +561,8 @@ def submit_proof(
     if latitude is None:
         raise HTTPException(400, "Location is required. Please allow location access.")
 
+    device_file = _save_upload(device_photo, PROOF_DIR, IMAGE_TYPES, "Device photo")
+    add_watermark(os.path.join(PROOF_DIR, device_file))     # Tionix logo on the device photo only
     proof = models.DeviceProof(
         assignment_id=task.id,
         engineer_id=current_user.id,
@@ -567,7 +570,7 @@ def submit_proof(
         model_number=model_number.strip()[:100],
         imei=imei,
         signer_name=signer_name.strip()[:150],
-        device_photo=_save_upload(device_photo, PROOF_DIR, IMAGE_TYPES, "Device photo"),
+        device_photo=device_file,
         selfie=_save_upload(selfie, PROOF_DIR, IMAGE_TYPES, "Selfie"),
         signature=_save_upload(signature, PROOF_DIR, IMAGE_TYPES, "Signature"),
         latitude=latitude, longitude=longitude, accuracy_m=accuracy_m,
@@ -646,7 +649,8 @@ def review_proof(proof_id: int, body: ProofReview, db: Session = Depends(get_db)
             # The time limit is now set by the member's timer (when assigning or later
             # on the Deadlines page), so approving no longer asks for a timeline.
             task.stage = "approved"
-            tl.release_timer(task)   # the time limit starts counting now
+            # The time limit does not start here: it counts only while the
+            # member's session is open (Start / End in Manage Task).
             tl.log(db, task, "proof_approved", current_user)
         proof.status = "approved"
     elif body.decision == "reject":
@@ -829,9 +833,10 @@ def task_timer(task_id: int, body: TimerAction, db: Session = Depends(get_db),
 
     now = datetime.utcnow()
     act = body.action
+    live = tl.timer_can_run(db, task)
     if act == "start":
         d = delta()
-        tl.start_timer(task, d)
+        tl.start_timer(task, d, running=live)
         detail = tl.describe_delta(d)
     elif act == "pause":
         if task.timer_status != "running":
@@ -841,6 +846,9 @@ def task_timer(task_id: int, body: TimerAction, db: Session = Depends(get_db),
     elif act == "resume":
         if task.timer_status != "paused":
             raise HTTPException(400, "The timer is not paused")
+        if not live:
+            raise HTTPException(400, "The timer counts only during a session. "
+                                     "Press Start in Manage Task to resume it.")
         task.timeline_end = now + timedelta(seconds=task.timer_remaining_s or 0)
         task.timer_status = "running"
         task.timer_remaining_s = None
@@ -853,7 +861,7 @@ def task_timer(task_id: int, body: TimerAction, db: Session = Depends(get_db),
         elif task.timer_status in ("paused", "waiting"):
             task.timer_remaining_s = max(task.timer_remaining_s or 0, 0) + int(d.total_seconds())
         else:
-            tl.start_timer(task, d)
+            tl.start_timer(task, d, running=live)
         detail = "+" + tl.describe_delta(d)
     elif act == "set":
         if not body.end_at:
@@ -863,8 +871,8 @@ def task_timer(task_id: int, body: TimerAction, db: Session = Depends(get_db),
             end = end.astimezone(timezone.utc).replace(tzinfo=None)
         if end <= now:
             raise HTTPException(400, "The new end must be in the future")
-        if tl.device_pending(task):
-            # still waiting for the device: keep the time, start it on approval
+        if not live:
+            # no session open: keep the time, it counts from the next Start
             tl.start_timer(task, end - now)
             tl.log(db, task, "timer_" + act, current_user, tl._iso(end))
             db.commit()
@@ -1064,7 +1072,7 @@ def reassign_task(task_id: int, body: TaskReassign, db: Session = Depends(get_db
     for k, v in ret.items():
         setattr(task, k, v)
     if left is not None:
-        tl.start_timer(task, timedelta(seconds=max(int(left), 0)))
+        tl.start_timer(task, timedelta(seconds=max(int(left), 0)))   # waits for the next Start
     tl.log(db, task, "reassigned", current_user, f"{old_name} → {new.name}")
     msg = f"Task moved to {new.name}"
     if member is not None:

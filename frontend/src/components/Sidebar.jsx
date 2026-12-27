@@ -64,11 +64,10 @@ function Sidebar({ role, isCollapsed, setIsCollapsed }) {
         {/* HEADER */}
         <div className="flex items-center justify-between px-4 py-5 border-b border-gray-100 scrollbar-hide">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-r from-blue-600 to-blue-400 flex items-center justify-center text-white font-bold">
-              T
-            </div>
-            {!isCollapsed && (
-              <h1 className="text-lg font-semibold text-gray-800">TaskPro</h1>
+            {isCollapsed ? (
+              <img src="/tionix-x.png" alt="Tionix One" className="w-8 h-8 object-contain" />
+            ) : (
+              <img src="/tionix-one-logo.png" alt="Tionix One" className="h-10 w-auto object-contain" />
             )}
           </div>
 

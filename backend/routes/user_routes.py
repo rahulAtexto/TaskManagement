@@ -2594,6 +2594,9 @@ def start_project(task_id: int, db: Session = Depends(get_db), current_user = De
     )
 
     db.add(execution)
+    # The time limit counts only during a session: Start resumes it
+    if tl.session_started(task):
+        tl.log(db, task, "timer_resume", current_user, "session started")
     db.commit()
     db.refresh(execution)
 
@@ -2780,7 +2783,11 @@ def end_project(task_id: int, db: Session = Depends(get_db), current_user = Depe
     execution.end_time = datetime.now()
 
     # 🔥 CHECK COMPLETION
-    prog = tl.progress(db, db.query(models.TaskAssignment).filter(models.TaskAssignment.id == task_id).first())
+    task_row = db.query(models.TaskAssignment).filter(models.TaskAssignment.id == task_id).first()
+    # The session ended: the time limit pauses until the next Start
+    if tl.session_ended(task_row):
+        tl.log(db, task_row, "timer_pause", current_user, "session ended")
+    prog = tl.progress(db, task_row)
     db.commit()
 
     if prog["is_completed"]:

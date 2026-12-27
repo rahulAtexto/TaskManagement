@@ -3,6 +3,7 @@ import { Outlet, useLocation } from "react-router-dom";
 import Sidebar from "../components/Sidebar";
 import Footer from "../components/Footer";
 import SubtleBackground from "../components/SubtleBackground";
+import { isRedTheme } from "../utils/theme";
 
 export default function AppLayout({ role }) {
   const [isCollapsed, setIsCollapsed] = useState(false);
@@ -13,6 +14,13 @@ export default function AppLayout({ role }) {
   const isDashboardPage = isClient 
     ? location.pathname === "/client-dashboard" 
     : location.pathname === "/dashboard";
+
+  // Red and white look for the Super Admin and the customer only
+  const red = isRedTheme(safeRole);
+  useEffect(() => {
+    document.documentElement.classList.toggle("theme-red", red);
+    return () => document.documentElement.classList.remove("theme-red");
+  }, [red]);
 
   useEffect(() => {
     if (isDashboardPage) {
@@ -38,7 +46,7 @@ export default function AppLayout({ role }) {
 
         {/* Subtle Background */}
 <div className="absolute inset-0 z-0">
-  <SubtleBackground />
+  <SubtleBackground red={red} />
 </div>
 
         {/* Scrollable Content Area */}

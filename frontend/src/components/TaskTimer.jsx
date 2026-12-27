@@ -4,7 +4,8 @@
 
   The server sends the timer as:
     { status: "running" | "paused" | "waiting" | "done", end: "…Z", remaining_seconds, overdue }
-  "waiting": the time limit starts only when the device-collection proof is approved.
+  "waiting": the time limit has not started yet. It counts only while the
+  member's session is open (Start ... End in Manage Task); "paused" between sessions.
 */
 import { useEffect, useState } from "react";
 import { useT, useI18n } from "../i18n";
@@ -55,7 +56,7 @@ export function TimerBadge({ timer, className = "" }) {
     text = t("Timer stopped");
   } else if (timer.status === "waiting") {
     cls = "bg-sky-50 text-sky-700 border-sky-200";
-    text = t("{x} · starts after device proof is approved", { x: fmt(left) });
+    text = t("{x} · starts when the session is started", { x: fmt(left) });
   } else if (left < 0) {
     cls = "bg-red-50 text-red-700 border-red-200";
     text = t("Overdue by {x}", { x: fmt(left) });

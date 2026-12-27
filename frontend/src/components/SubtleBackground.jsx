@@ -166,9 +166,9 @@
 // export default SubtleBackground;
 import React from "react";
 
-function SubtleBackground() {
+function SubtleBackground({ red = false }) {
   return (
-    <div className="absolute inset-0 overflow-hidden pointer-events-none z-0 bg-gradient-to-br from-slate-50 via-blue-50 to-cyan-50">
+    <div className={`absolute inset-0 overflow-hidden pointer-events-none z-0 bg-gradient-to-br ${red ? "from-white via-red-50 to-rose-50" : "from-slate-50 via-blue-50 to-cyan-50"}`}>
 
       <svg
         className="absolute inset-0 w-full h-full"
@@ -194,13 +194,15 @@ function SubtleBackground() {
           const duration = 16 + Math.random() * 18;
           const delay = -Math.random() * 10;
 
-          const colors = [
-            "#22D3EE",
-            "#3B82F6",
-            "#6366F1",
-            "#0EA5E9",
-            "#06B6D4",
-          ];
+          const colors = red
+            ? ["#F87171", "#EF4444", "#DC2626", "#FB7185", "#F43F5E"]
+            : [
+                "#22D3EE",
+                "#3B82F6",
+                "#6366F1",
+                "#0EA5E9",
+                "#06B6D4",
+              ];
 
           const color = colors[i % colors.length];
 

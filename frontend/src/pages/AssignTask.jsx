@@ -1462,7 +1462,7 @@ useEffect(() => {
             <div className="md:col-span-2 bg-white p-6 rounded-2xl shadow">
               <h3 className="font-semibold text-gray-700">Time Limit for the Engineer</h3>
               <p className="text-sm text-gray-500 mt-1 mb-4">
-                Optional. The timer starts when you approve the engineer's device-collection proof. You can pause, resume, give more time
+                Optional. The timer counts only during a session: it starts when you press Start in Manage Task and pauses when you press End. You can pause, resume, give more time
                 or set a new end later on the Deadlines &amp; Reviews page.
                 {project.deadline && (
                   <span className="block mt-1 text-gray-700">
