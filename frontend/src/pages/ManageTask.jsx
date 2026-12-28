@@ -1281,7 +1281,7 @@ const dropdownRef = useRef(null);
     if (!selectedTaskId) return;
     try {
       await axios.post(`${BASE_URL}/tasks/${selectedTaskId}/end`, {}, authHeader);
-      showToast("Current shift ended successfully", "success");
+      showToast("Shift ended / paused. The timer is paused until you start again.", "success");
       await loadTaskData(selectedTaskId);
       await fetchTasks(true);
     } catch (err) {
@@ -1460,9 +1460,12 @@ const dropdownRef = useRef(null);
                 onClick={handleEndProject}
                 className="flex-1 bg-red-600 hover:bg-red-700 text-white py-3 rounded-2xl font-medium text-sm transition shadow-sm"
               >
-                End Current Shift
+                End / Pause Current Shift
               </button>
             </div>
+            <p className="text-xs text-gray-500 -mt-2">
+              Ending (pausing) the shift pauses the engineer's timer. Press Start / Restart Shift to resume it.
+            </p>
 
             {/* Compact Subtask Log */}
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">

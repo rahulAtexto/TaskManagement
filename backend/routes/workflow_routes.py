@@ -917,6 +917,7 @@ def complete_task(task_id: int, body: CompleteBody, db: Session = Depends(get_db
         models.ProjectExecution.end_time.is_(None)).first()
     if open_exec:
         open_exec.end_time = datetime.now()
+    tl.session_ended(task)      # the session is over, so the time limit pauses
 
     task.completion_status = tl.SUBMITTED
     task.completion_note = (body.note or "").strip()[:2000] or None
@@ -924,6 +925,23 @@ def complete_task(task_id: int, body: CompleteBody, db: Session = Depends(get_db
     tl.log(db, task, "completed", current_user, task.completion_note)
     db.commit()
     return {"message": "Sent to your member for review", "work_status": "submitted"}
+
+
+@router.post("/tasks/{task_id}/complete/cancel")
+def cancel_completion(task_id: int, db: Session = Depends(get_db),
+                      current_user=Depends(get_current_user)):
+    """The engineer takes back his "I have completed" while the member has not
+    reviewed it yet. The task goes back to him (or back to rework)."""
+    access.require_role(current_user, ENGINEER)
+    task = access.get_assignment(db, current_user, task_id)
+    if task.completion_status != tl.SUBMITTED:
+        raise HTTPException(400, "This task is not waiting for review, so there is nothing to cancel")
+    task.completion_status = tl.REWORK if task.rework_since else None
+    task.completed_at = None
+    tl.log(db, task, "completion_cancelled", current_user)
+    db.commit()
+    return {"message": "Completion cancelled. The task is back with you.",
+            "work_status": tl.work_status(db, task)}
 
 
 class CompletionReview(BaseModel):
