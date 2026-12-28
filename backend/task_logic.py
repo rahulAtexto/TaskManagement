@@ -117,15 +117,16 @@ def review_state(task, prog_completed=None):
     label: none | submitted | tionix_approved | tionix_rejected | admin_rejected | completed
     """
     cs = task.completion_status
+    skipped = task.member_review == "skipped"       # Super Admin decided directly
     if cs == ACCEPTED or (prog_completed and cs is None):
-        return {"member": "approved", "admin": "approved", "label": "completed"}
+        return {"member": "skipped" if skipped else "approved", "admin": "approved", "label": "completed"}
     if cs == SUBMITTED:
         return {"member": "pending", "admin": "locked", "label": "submitted"}
     if cs == MEMBER_APPROVED:
         return {"member": "approved", "admin": "pending", "label": "tionix_approved"}
     if cs == REWORK:
         if task.admin_review == "rejected":
-            return {"member": "approved", "admin": "rejected", "label": "admin_rejected"}
+            return {"member": "skipped" if skipped else "approved", "admin": "rejected", "label": "admin_rejected"}
         return {"member": "rejected", "admin": "locked", "label": "tionix_rejected"}
     return {"member": "none", "admin": "none", "label": "none"}
 

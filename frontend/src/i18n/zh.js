@@ -395,6 +395,10 @@ const zh = {
   "The task counts as completed only after your Tionix member and then the Super Admin approve it.": "只有在您的 Tionix 成员和超级管理员依次批准后，任务才算完成。",
   "The Super Admin rejected your work. Please correct it and send it again.": "超级管理员驳回了您的工作，请修改后重新提交。",
   "Your Tionix member rejected your work. Please correct it and send it again.": "您的 Tionix 成员驳回了您的工作，请修改后重新提交。",
+  "Skipped by Super Admin": "超级管理员已跳过",
+  "Approve directly: mark completed": "直接批准：标记为完成",
+  "The Tionix member has not reviewed this yet. As Super Admin you can approve or reject it directly.": "Tionix 成员尚未审核。作为超级管理员，您可以直接批准或驳回。",
+  "Direct approval by the Super Admin": "超级管理员直接批准",
   // ---- deadlines, timer and completion ----
   "{d}d {h}h {m}m": "{d}天 {h}小时 {m}分",
   "{h}h {m}m": "{h}小时 {m}分",

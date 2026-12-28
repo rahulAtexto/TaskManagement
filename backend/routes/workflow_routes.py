@@ -1041,17 +1041,14 @@ class CompletionReview(BaseModel):
 def review_stage_for(task, user):
     """Which approval stage this user may decide now: "member", "admin" or None.
 
-    Stage 1 (Tionix member): the task's member. The Super Admin decides stage 1
-    only when the task has no member, so the two stages are always two people.
-    Stage 2 (Super Admin): only after the Tionix member approved."""
+    Normal order: stage 1 the task's Tionix member, stage 2 the Super Admin.
+    The Super Admin may also decide directly while the task still waits for
+    the member (direct approval or rejection, the member step is skipped)."""
     role = role_of(user)
-    if task.completion_status == tl.SUBMITTED:
-        if role == MEMBER and task.member_id == user.id:
-            return "member"
-        if role == SUPERADMIN and not task.member_id:
-            return "member"
-    if task.completion_status == tl.MEMBER_APPROVED and role == SUPERADMIN:
+    if role == SUPERADMIN and task.completion_status in tl.IN_REVIEW:
         return "admin"
+    if task.completion_status == tl.SUBMITTED and role == MEMBER and task.member_id == user.id:
+        return "member"
     return None
 
 
@@ -1067,11 +1064,10 @@ def review_completion(task_id: int, body: CompletionReview, db: Session = Depend
         raise HTTPException(400, "This task is not waiting for review")
     stage = review_stage_for(task, current_user)
     if stage is None:
-        if task.completion_status == tl.SUBMITTED:
-            raise HTTPException(400, "The Tionix member must approve this task first")
         raise HTTPException(403, "Only the Super Admin can give the final approval")
 
     decision = {"accept": "approve", "rework": "reject"}.get(body.decision, body.decision)
+    member_step_open = task.completion_status == tl.SUBMITTED   # member has not decided yet
     note = (body.note or "").strip()[:2000] or None
     now = datetime.utcnow()
 
@@ -1084,12 +1080,16 @@ def review_completion(task_id: int, body: CompletionReview, db: Session = Depend
             tl.log(db, task, "member_approved", current_user, note)
             msg = "Approved. Sent to the Super Admin for the final approval."
         else:
+            direct = task.completion_status == tl.SUBMITTED     # member step skipped by the Super Admin
+            if direct:
+                task.member_review = "skipped"
             task.completion_status = tl.ACCEPTED
             task.admin_review, task.admin_reviewed_by, task.admin_reviewed_at = "approved", current_user.id, now
             task.admin_review_note = note
             task.reviewed_at = now
             tl.freeze_timer(task, "done") if task.timer_status else None
-            tl.log(db, task, "accepted", current_user, note)      # the moment it counts as completed
+            tl.log(db, task, "accepted", current_user,          # the moment it counts as completed
+                   ("Direct approval by the Super Admin" + (f" — {note}" if note else "")) if direct else note)
             msg = "Approved. The task is completed."
     elif decision == "reject":
         if not note:
@@ -1110,6 +1110,8 @@ def review_completion(task_id: int, body: CompletionReview, db: Session = Depend
             task.admin_review = None
             action = "member_rejected"
         else:
+            if member_step_open:                 # Super Admin rejected directly
+                task.member_review = "skipped"
             task.admin_review, task.admin_reviewed_by, task.admin_reviewed_at = "rejected", current_user.id, now
             task.admin_review_note = note
             action = "admin_rejected"

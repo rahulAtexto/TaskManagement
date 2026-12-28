@@ -11,6 +11,7 @@ const STAGE_BADGE = {
   approved: ["Approved", "bg-emerald-50 text-emerald-700 border-emerald-200"],
   rejected: ["Rejected", "bg-red-50 text-red-700 border-red-200"],
   locked: ["Locked", "bg-gray-100 text-gray-500 border-gray-200"],
+  skipped: ["Skipped by Super Admin", "bg-gray-100 text-gray-600 border-gray-200"],
   none: ["Not submitted", "bg-gray-50 text-gray-400 border-gray-200"],
 };
 const REVIEW_LABEL = {
@@ -292,6 +293,11 @@ export default function TaskBoard() {
 
                 {task.my_review ? (
                   <>
+                    {task.my_review === "admin" && task.review?.label === "submitted" && (
+                      <p className="text-xs text-purple-800 bg-white/70 border border-purple-200 rounded-lg px-3 py-2">
+                        {t("The Tionix member has not reviewed this yet. As Super Admin you can approve or reject it directly.")}
+                      </p>
+                    )}
                     <div>
                       <p className="text-xs text-gray-600 mb-1">{t("To send it back, you can tick subtasks to do again (optional):")}</p>
                       <div className="flex flex-wrap gap-2">
@@ -312,7 +318,9 @@ export default function TaskBoard() {
                       value={fo.note} onChange={(e) => setF(task.id, "note", e.target.value)} />
                     <div className="flex flex-wrap gap-2 pb-3">
                       <button onClick={() => review(task, "approve")} className={`${btn} bg-emerald-600 text-white`}>
-                        {task.my_review === "admin" ? t("Final approval: mark completed") : t("Approve and send to Super Admin")}
+                        {task.my_review !== "admin" ? t("Approve and send to Super Admin")
+                          : task.review?.label === "submitted" ? t("Approve directly: mark completed")
+                          : t("Final approval: mark completed")}
                       </button>
                       <button onClick={() => review(task, "reject")} className={`${btn} border border-red-400 text-red-700`}>
                         {t("Reject and send back")}
