@@ -997,7 +997,7 @@ async def assign_task(
     engineer_id: int = Form(...),
     engineer_name: str = Form(""),
     test_rate: float = Form(0.0),
-    return_mode: str = Form(...),
+    return_mode: Optional[str] = Form(None),        # Return Details are optional
     return_address: Optional[str] = Form(None),
     return_contact: Optional[str] = Form(None),
     return_mobile: Optional[str] = Form(None),

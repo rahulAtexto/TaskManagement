@@ -710,12 +710,9 @@ function TaskAssign() {
   const [returnErrors, setReturnErrors] = useState({});
   const validateReturn = () => {
     const e = {};
-    if (!returnMode) e.mode = "Please choose the return mode";
-    if (!returnAddress.trim()) e.address = "Address is required";
-    if (!returnContact.trim()) e.contact = "Contact person name is required";
+    // Return Details are optional; only check the format of what is filled in
     const mobile = returnMobile.trim();
-    if (!mobile) e.mobile = "Mobile number is required";
-    else if (!/^\+?[\d\s-]{7,20}$/.test(mobile)) e.mobile = "Enter a valid mobile number";
+    if (mobile && !/^\+?[\d\s-]{7,20}$/.test(mobile)) e.mobile = "Enter a valid mobile number";
     if (returnEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(returnEmail.trim())) e.email = "Enter a valid email";
     return e;
   };
@@ -1366,7 +1363,7 @@ useEffect(() => {
 
             <div className="bg-white p-6 rounded-2xl shadow space-y-4">
               <h3 className="font-semibold text-gray-700">
-  Return Details <span className="text-red-500">*</span>
+  Return Details <span className="text-xs font-normal text-gray-400">(optional)</span>
 </h3>
 
 {(() => {
@@ -1380,7 +1377,7 @@ useEffect(() => {
   return (
     <>
       <div>
-        <Lbl text="Return Mode" req />
+        <Lbl text="Return Mode" />
         <select value={returnMode} onChange={e => { setReturnMode(e.target.value); clearReturnError("mode"); }} className={box("mode")}>
           <option value="">Return Mode </option>
           <option value="By Hand">By Hand</option>
@@ -1389,19 +1386,19 @@ useEffect(() => {
         <Err k="mode" />
       </div>
       <div>
-        <Lbl text="Address" req />
+        <Lbl text="Address" />
         <input placeholder="Address" value={returnAddress}
           onChange={e => { setReturnAddress(e.target.value); clearReturnError("address"); }} className={box("address")} />
         <Err k="address" />
       </div>
       <div>
-        <Lbl text="Contact Person Name" req />
+        <Lbl text="Contact Person Name" />
         <input placeholder="Contact Person Name" value={returnContact}
           onChange={e => { setReturnContact(e.target.value); clearReturnError("contact"); }} className={box("contact")} />
         <Err k="contact" />
       </div>
       <div>
-        <Lbl text="Mobile Number" req />
+        <Lbl text="Mobile Number" />
         <input placeholder="Mobile Number" maxLength={20} value={returnMobile}
           onChange={e => { setReturnMobile(e.target.value); clearReturnError("mobile"); }} className={box("mobile")} />
         <Err k="mobile" />

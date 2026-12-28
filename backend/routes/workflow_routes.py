@@ -1069,8 +1069,6 @@ def reassign_task(task_id: int, body: TaskReassign, db: Session = Depends(get_db
         ex.end_time = datetime.now()
     stage = "approved" if _device_done(db, task.project_id, new.id) else "collection"
     ret = {k: v for k, v in body.model_dump().items() if k != "engineer_id" and v is not None}
-    if "return_mode" in ret and not ret["return_mode"].strip():
-        raise HTTPException(400, "Please choose the return mode")
 
     for p in db.query(models.DeviceProof).filter(
             models.DeviceProof.assignment_id == task.id,
