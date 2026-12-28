@@ -156,6 +156,26 @@ def run(engine):
             if n:
                 print(f" [migration] {n} timer(s) paused until the next session Start")
 
+        # Engineers with no currency saved get their country's (pricing first).
+        if insp.has_table("users"):
+            from country_currency import COUNTRY_CURRENCY
+            prices = {}
+            if insp.has_table("country_pricing"):
+                prices = {(c or "").strip().lower(): (cur, sym) for c, cur, sym in conn.execute(text(
+                    "SELECT country, currency, currency_symbol FROM country_pricing"))}
+            fixed = 0
+            for uid, country in conn.execute(text(
+                    "SELECT id, country FROM users WHERE user_type = 'engineer' "
+                    "AND rate_currency IS NULL AND country IS NOT NULL")).fetchall():
+                key = (country or "").strip().lower()
+                cur = prices.get(key) or COUNTRY_CURRENCY.get(key)
+                if cur and cur[0]:
+                    conn.execute(text("UPDATE users SET rate_currency = :c, rate_currency_symbol = :s WHERE id = :i"),
+                                 {"c": cur[0], "s": cur[1] or cur[0], "i": uid})
+                    fixed += 1
+            if fixed:
+                print(f" [migration] {fixed} engineer(s) got their country's currency")
+
         # Older tasks get their engineer's currency (rates were entered in it).
         if engine.dialect.name == "postgresql" and insp.has_table("task_assignments"):
             n = conn.execute(text(

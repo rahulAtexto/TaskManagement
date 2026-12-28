@@ -113,12 +113,38 @@ def progress(db, task):
 DEFAULT_CURRENCY = ("INR", "₹")     # tasks from before currencies were saved
 
 
+def engineer_currency(db, user):
+    """(code, symbol) an engineer is paid in: their saved currency, else their
+    country's pricing, else their country's own currency. None if unknown."""
+    if not user:
+        return None
+    if getattr(user, "rate_currency", None):
+        return user.rate_currency, user.rate_currency_symbol or user.rate_currency
+    country = (getattr(user, "country", None) or "").strip()
+    if not country:
+        return None
+    from sqlalchemy import func
+    price = db.query(models.CountryPricing).filter(
+        func.lower(models.CountryPricing.country) == country.lower()).first()
+    if price and price.currency:
+        return price.currency, price.currency_symbol or price.currency
+    from country_currency import COUNTRY_CURRENCY
+    return COUNTRY_CURRENCY.get(country.lower())
+
+
 def currency_of(task):
-    """(code, symbol) of the task's rate: the engineer's currency at assignment."""
+    """(code, symbol) of the task's rate: the engineer's currency."""
     code = getattr(task, "rate_currency", None)
-    if not code:
-        return DEFAULT_CURRENCY
-    return code, getattr(task, "rate_currency_symbol", None) or code
+    if code:
+        return code, getattr(task, "rate_currency_symbol", None) or code
+    # task saved before currencies were kept: use the engineer's currency
+    from sqlalchemy.orm import object_session
+    db = object_session(task)
+    if db is not None and getattr(task, "engineer_id", None):
+        cur = engineer_currency(db, db.get(models.User, task.engineer_id))
+        if cur:
+            return cur
+    return DEFAULT_CURRENCY
 
 
 def currency_fields(task):

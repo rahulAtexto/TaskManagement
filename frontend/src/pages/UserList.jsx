@@ -328,6 +328,15 @@
 import { useEffect, useState } from "react";
 import axios from "axios";
 import { usePopup } from "../utils/PopupContext";
+import COUNTRIES from "../data/countries";
+
+// every currency used by a country, once
+const CURRENCIES = Object.values(
+  COUNTRIES.reduce((acc, c) => {
+    if (c.currency && !acc[c.currency]) acc[c.currency] = { code: c.currency, symbol: c.symbol || c.currency };
+    return acc;
+  }, {})
+).sort((a, b) => a.code.localeCompare(b.code));
 
 function UserList() {
   const [users, setUsers] = useState([]);
@@ -425,6 +434,7 @@ function UserList() {
       user_type: item.user_type || "user",
       ft_test_rate_per_day: item.ft_test_rate_per_day || "",
       rate_symbol: item.rate_currency_symbol || item.rate_currency || "",
+      rate_currency: item.rate_currency || "",
       retest_rate_per_day: item.retest_rate_per_day || "",
       is_active: item.is_active ?? true,
       manager_id: item.manager_id ? String(item.manager_id) : "",
@@ -448,6 +458,11 @@ function UserList() {
           : null,
         is_active: form.is_active,
       };
+      if (form.user_type === "engineer" && form.rate_currency) {
+        // changing it also relabels this engineer's tasks and reports
+        payload.rate_currency = form.rate_currency;
+        payload.rate_currency_symbol = form.rate_symbol || form.rate_currency;
+      }
       if (isSuper && form.user_type === "engineer" && form.manager_id) {
         payload.manager_id = Number(form.manager_id);
       }
@@ -595,6 +610,22 @@ function UserList() {
 
             {form.user_type === "engineer" && (
               <>
+                <label className="block text-xs text-gray-500">
+                  Currency (rates, reports and amounts use it)
+                  <select
+                    value={form.rate_currency}
+                    onChange={(e) => {
+                      const c = CURRENCIES.find((x) => x.code === e.target.value);
+                      setForm({ ...form, rate_currency: e.target.value, rate_symbol: c ? c.symbol : "" });
+                    }}
+                    className="mt-1 w-full bg-gray-50 border px-3 py-2 rounded-lg text-sm text-gray-900"
+                  >
+                    <option value="">Not set (₹)</option>
+                    {CURRENCIES.map((c) => (
+                      <option key={c.code} value={c.code}>{c.code} {c.symbol}</option>
+                    ))}
+                  </select>
+                </label>
                 <div className="flex items-stretch">
                   <span className="px-3 flex items-center justify-center min-w-[48px] rounded-l-lg border border-r-0 bg-gray-100 text-sm font-semibold text-gray-700">
                     {form.rate_symbol || "₹"}

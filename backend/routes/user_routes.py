@@ -420,6 +420,13 @@ def update_user(
         else:
             setattr(db_user, field, value)
 
+    # the engineer's currency changed: their tasks' rates are in it too
+    if "rate_currency" in changes and changes.get("rate_currency"):
+        db_user.rate_currency = str(changes["rate_currency"]).strip().upper()[:10]
+        db.query(models.TaskAssignment).filter(models.TaskAssignment.engineer_id == db_user.id).update(
+            {"rate_currency": db_user.rate_currency, "rate_currency_symbol": db_user.rate_currency_symbol},
+            synchronize_session=False)
+
     db_user.edited = True
     db_user.edit_count = (db_user.edit_count or 0) + 1
 
@@ -1127,8 +1134,9 @@ async def assign_task(
             engineer_id=engineer_id,
             engineer_name=engineer_name or engineer.name,
             test_rate=test_rate,
-            rate_currency=engineer.rate_currency,          # the rate is in the engineer's currency
-            rate_currency_symbol=engineer.rate_currency_symbol,
+            # the rate is in the engineer's currency
+            rate_currency=(tl.engineer_currency(db, engineer) or (None, None))[0],
+            rate_currency_symbol=(tl.engineer_currency(db, engineer) or (None, None))[1],
             return_mode=return_mode,
             return_address=return_address,
             return_contact=return_contact,

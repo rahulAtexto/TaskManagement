@@ -1426,7 +1426,7 @@ def reassign_task(task_id: int, body: TaskReassign, db: Session = Depends(get_db
     task.engineer_id = new.id
     task.engineer_name = new.name
     task.test_rate = _rate_for(new, project)
-    task.rate_currency, task.rate_currency_symbol = new.rate_currency, new.rate_currency_symbol
+    task.rate_currency, task.rate_currency_symbol = tl.engineer_currency(db, new) or (None, None)
     task.stage = stage
     for k, v in ret.items():
         setattr(task, k, v)
