@@ -321,8 +321,7 @@ import { usePopup } from "../utils/PopupContext";
 import { validateUserForm } from "../utils/validation";
 import { useNavigate } from "react-router-dom";
 import PasswordInput from "../components/PasswordInput";
-import { CountrySelect } from "react-country-state-city";
-import "react-country-state-city/dist/react-country-state-city.css";
+import CountryPicker from "../components/CountryPicker";
 
 function UserAdd() {
   const { showPopup } = usePopup();
@@ -332,6 +331,9 @@ function UserAdd() {
 
   const [country, setCountry] = useState(null);       // {id, name, ...} from CountrySelect
   const [countryKey, setCountryKey] = useState(0);    // remount to clear it after saving
+  // engineer rates: filled from the Super Admin's country pricing, still editable
+  const [rateCurrency, setRateCurrency] = useState({ code: "", symbol: "" });
+  const [priceNote, setPriceNote] = useState("");
   const [form, setForm] = useState({
     name: "",
     user_id: "",
@@ -367,6 +369,32 @@ function UserAdd() {
     userPermissions.includes("user_add"), 
     [userPermissions]
   );
+
+  useEffect(() => {
+    if (form.user_type !== "engineer" || !country?.name) {
+      setPriceNote("");
+      return;
+    }
+    let cancelled = false;
+    axios.get("/api/country-pricing", {
+      params: { country: country.name },
+      headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
+    }).then((res) => {
+      if (cancelled) return;
+      const p = (res.data || [])[0];
+      if (p) {
+        setForm((f) => ({ ...f, ft_test_rate_per_day: String(p.ft_test_rate), retest_rate_per_day: String(p.retest_rate) }));
+        setRateCurrency({ code: p.currency, symbol: p.currency_symbol || "" });
+        setPriceNote(`Rates filled in from the pricing for ${p.country}. You can change them for this engineer.`);
+      } else {
+        setRateCurrency({ code: country.currency || "", symbol: country.currency_symbol || "" });
+        setPriceNote(`No pricing is set for ${country.name} yet. Please enter the rates.`);
+      }
+    }).catch(() => {
+      if (!cancelled) setRateCurrency({ code: country.currency || "", symbol: country.currency_symbol || "" });
+    });
+    return () => { cancelled = true; };
+  }, [country, form.user_type]);
 
   useEffect(() => {
     if (Object.keys(fieldErrors).length > 0 || error) {
@@ -441,6 +469,8 @@ function UserAdd() {
         is_active: form.is_active,
         manager_id: form.user_type === "engineer" && form.manager_id ? Number(form.manager_id) : null,
         country: country?.name || null,
+        rate_currency: form.user_type === "engineer" ? (rateCurrency.code || null) : null,
+        rate_currency_symbol: form.user_type === "engineer" ? (rateCurrency.symbol || null) : null,
         permissions: form.user_type === "engineer" ? [] : selectedPermissions
       };
 
@@ -458,6 +488,8 @@ function UserAdd() {
       setSelectedPermissions([]);
       setCountry(null);
       setCountryKey((k) => k + 1);
+      setRateCurrency({ code: "", symbol: "" });
+      setPriceNote("");
       navigate("/user-list");
 
     } catch (err) {
@@ -606,10 +638,10 @@ function UserAdd() {
 
             <div className="space-y-1">
               <label className="text-sm font-medium text-gray-600">Country</label>
-              <CountrySelect
+              <CountryPicker
                 key={countryKey}
+                value={country?.name || ""}
                 onChange={(c) => setCountry(c && c.name ? c : null)}
-                placeHolder="Select Country"
                 disabled={!canAdd}
               />
             </div>
@@ -630,8 +662,30 @@ function UserAdd() {
                     {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                   </select>
                 </div>}
-                {renderInput("FT Rate / Day", "ft_test_rate_per_day", "number", false)}
-                {renderInput("Retest Rate / Day", "retest_rate_per_day", "number", false)}
+                {[["FT Rate / Day", "ft_test_rate_per_day"], ["Retest Rate / Day", "retest_rate_per_day"]].map(([label, key]) => (
+                  <div key={key} className="space-y-1">
+                    <label className="text-sm font-medium text-gray-600">{label}</label>
+                    <div className="flex items-stretch">
+                      <span title={rateCurrency.code || "Choose the country to set the currency"}
+                        className="px-3 flex items-center justify-center min-w-[52px] rounded-l-lg border border-r-0 border-gray-300 bg-gray-100 text-sm font-semibold text-gray-700">
+                        {rateCurrency.symbol || rateCurrency.code || "¤"}
+                      </span>
+                      <input
+                        type="number" min="0" step="any"
+                        value={form[key] || ""}
+                        onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+                        className={`w-full px-3 py-2 rounded-r-lg border bg-gray-50 transition
+                          ${fieldErrors[key] ? "border-red-500" : "border-gray-300 focus:ring-blue-500"}`}
+                        disabled={!canAdd}
+                      />
+                    </div>
+                    {rateCurrency.code && <p className="text-[11px] text-gray-500">{rateCurrency.code}</p>}
+                    {fieldErrors[key] && <p className="text-xs text-red-600">{fieldErrors[key]}</p>}
+                  </div>
+                ))}
+                {priceNote && (
+                  <p className="md:col-span-2 text-xs text-blue-700 bg-blue-50 border border-blue-100 rounded-lg px-3 py-2">{priceNote}</p>
+                )}
               </>
             )}
           </div>

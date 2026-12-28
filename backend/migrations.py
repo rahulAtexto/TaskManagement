@@ -15,6 +15,8 @@ NEW_COLUMNS = {
         "manager_id": "INTEGER",
         "status": "VARCHAR(20)",
         "country": "VARCHAR(100)",
+        "rate_currency": "VARCHAR(10)",
+        "rate_currency_symbol": "VARCHAR(10)",
         "city": "VARCHAR(100)",
         "skills": "VARCHAR(255)",
         "id_proof_file": "VARCHAR(255)",
@@ -54,6 +56,16 @@ NEW_COLUMNS = {
         "reviewed_at": "TIMESTAMP",
         "rework_since": "TIMESTAMP",
         "rework_subtask_ids": "VARCHAR(500)",
+        "rate_currency": "VARCHAR(10)",
+        "rate_currency_symbol": "VARCHAR(10)",
+        "member_review": "VARCHAR(20)",
+        "member_reviewed_by": "INTEGER",
+        "member_reviewed_at": "TIMESTAMP",
+        "member_review_note": "TEXT",
+        "admin_review": "VARCHAR(20)",
+        "admin_reviewed_by": "INTEGER",
+        "admin_reviewed_at": "TIMESTAMP",
+        "admin_review_note": "TEXT",
     },
 }
 
@@ -143,6 +155,37 @@ def run(engine):
             )).rowcount
             if n:
                 print(f" [migration] {n} timer(s) paused until the next session Start")
+
+        # Engineers with no currency saved get their country's (pricing first).
+        if insp.has_table("users"):
+            from country_currency import COUNTRY_CURRENCY
+            prices = {}
+            if insp.has_table("country_pricing"):
+                prices = {(c or "").strip().lower(): (cur, sym) for c, cur, sym in conn.execute(text(
+                    "SELECT country, currency, currency_symbol FROM country_pricing"))}
+            fixed = 0
+            for uid, country in conn.execute(text(
+                    "SELECT id, country FROM users WHERE user_type = 'engineer' "
+                    "AND rate_currency IS NULL AND country IS NOT NULL")).fetchall():
+                key = (country or "").strip().lower()
+                cur = prices.get(key) or COUNTRY_CURRENCY.get(key)
+                if cur and cur[0]:
+                    conn.execute(text("UPDATE users SET rate_currency = :c, rate_currency_symbol = :s WHERE id = :i"),
+                                 {"c": cur[0], "s": cur[1] or cur[0], "i": uid})
+                    fixed += 1
+            if fixed:
+                print(f" [migration] {fixed} engineer(s) got their country's currency")
+
+        # Older tasks get their engineer's currency (rates were entered in it).
+        if engine.dialect.name == "postgresql" and insp.has_table("task_assignments"):
+            n = conn.execute(text(
+                "UPDATE task_assignments t SET rate_currency = u.rate_currency, "
+                "rate_currency_symbol = u.rate_currency_symbol "
+                "FROM users u WHERE u.id = t.engineer_id AND t.rate_currency IS NULL "
+                "AND u.rate_currency IS NOT NULL"
+            )).rowcount
+            if n:
+                print(f" [migration] {n} task(s) got their engineer's currency")
 
         # Make sure the first organisation exists
         org_id = conn.execute(

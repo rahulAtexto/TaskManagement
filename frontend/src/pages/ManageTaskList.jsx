@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import axios from "axios";
 import { usePopup } from "../utils/PopupContext";
 import ChangeEngineerModal from "../components/ChangeEngineerModal";
+import { money } from "../utils/money";
 
 function TaskManageList() {
   const [activeTab, setActiveTab] = useState("not-started"); // "not-started" | "in-progress" | "completed"
@@ -135,7 +136,7 @@ function TaskManageList() {
                         <td className="px-6 py-4 font-medium">{task.engineer_name}</td>
                         <td className="px-6 py-4">{task.member_name || "-"}</td>
                         <td className="px-6 py-4">{task.project_type || "-"}</td>
-                        <td className="px-6 py-4">₹ {task.test_rate || 0}</td>
+                        <td className="px-6 py-4">{money(task, task.test_rate)}</td>
                         <td className="px-6 py-4 text-center">
                           <span className="bg-gray-100 text-gray-700 px-3 py-1 rounded-full text-xs font-medium">
                             NOT STARTED
@@ -185,7 +186,7 @@ function TaskManageList() {
                         <td className="px-6 py-4 font-medium">{task.engineer_name}</td>
                         <td className="px-6 py-4">{task.member_name || "-"}</td>
                         <td className="px-6 py-4">{task.project_type || "-"}</td>
-                        <td className="px-6 py-4">₹ {task.test_rate || 0}</td>
+                        <td className="px-6 py-4">{money(task, task.test_rate)}</td>
                         <td className="px-6 py-4 text-center">
                           <span className="bg-yellow-100 text-yellow-700 px-3 py-1 rounded-full text-xs font-medium">
                             IN PROGRESS
@@ -227,7 +228,7 @@ function TaskManageList() {
                         <td className="px-6 py-4 font-medium">{task.engineer_name}</td>
                         <td className="px-6 py-4">{task.member_name || "-"}</td>
                         <td className="px-6 py-4">{task.project_type || "-"}</td>
-                        <td className="px-6 py-4">₹ {task.test_rate || 0}</td>
+                        <td className="px-6 py-4">{money(task, task.test_rate)}</td>
                         <td className="px-6 py-4 text-center">
                           <span className="bg-green-100 text-green-700 px-3 py-1 rounded-full text-xs font-medium">
                             COMPLETED

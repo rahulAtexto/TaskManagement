@@ -151,6 +151,7 @@ import TopBar from "../components/TopBar";
 import WeekCharts from "../components/WeekCharts";
 import { useT, STAGE_LABELS } from "../i18n";
 import { TimerBadge, CustomerDeadline, WorkStatusBadge, secondsLeft } from "../components/TaskTimer";
+import { money } from "../utils/money";
 
 // Work can only start after the member approves the device-collection proof
 const needsProof = (stage) => stage === "collection" || stage === "proof_rejected";
@@ -404,7 +405,7 @@ const EngineerDashboard = () => {
                       )}
                       <div className="flex justify-between">
                         <span className="text-gray-500">{t("Rate")}</span>
-                        <span className="font-semibold text-gray-900">₹{task.test_rate || 0}</span>
+                        <span className="font-semibold text-gray-900">{money(task, task.test_rate)}</span>
                       </div>
                       <div className="flex justify-between">
                         <span className="text-gray-500">{t("Return Mode")}</span>

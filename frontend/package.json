@@ -21,6 +21,8 @@
     "http-proxy-middleware": "^2.0.12",
     "lexical": "^0.43.0",
     "lucide-react": "^0.575.0",
+    "mammoth": "^1.13.1",
+    "pdfjs-dist": "^3.11.174",
     "quill": "^2.0.3",
     "react": "^19.2.4",
     "react-country-state-city": "^1.1.12",

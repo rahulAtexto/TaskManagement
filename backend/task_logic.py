@@ -30,7 +30,9 @@ from sqlalchemy import func
 import models
 
 SUBMITTED = "submitted"
-ACCEPTED = "accepted"
+ACCEPTED = "accepted"            # completed: Tionix member AND Super Admin approved
+MEMBER_APPROVED = "member_approved"   # stage 1 done, waiting for the Super Admin
+IN_REVIEW = ("submitted", "member_approved")
 REWORK = "rework"
 
 
@@ -108,13 +110,76 @@ def progress(db, task):
     }
 
 
+DEFAULT_CURRENCY = ("INR", "₹")     # tasks from before currencies were saved
+
+
+def engineer_currency(db, user):
+    """(code, symbol) an engineer is paid in: their saved currency, else their
+    country's pricing, else their country's own currency. None if unknown."""
+    if not user:
+        return None
+    if getattr(user, "rate_currency", None):
+        return user.rate_currency, user.rate_currency_symbol or user.rate_currency
+    country = (getattr(user, "country", None) or "").strip()
+    if not country:
+        return None
+    from sqlalchemy import func
+    price = db.query(models.CountryPricing).filter(
+        func.lower(models.CountryPricing.country) == country.lower()).first()
+    if price and price.currency:
+        return price.currency, price.currency_symbol or price.currency
+    from country_currency import COUNTRY_CURRENCY
+    return COUNTRY_CURRENCY.get(country.lower())
+
+
+def currency_of(task):
+    """(code, symbol) of the task's rate: the engineer's currency."""
+    code = getattr(task, "rate_currency", None)
+    if code:
+        return code, getattr(task, "rate_currency_symbol", None) or code
+    # task saved before currencies were kept: use the engineer's currency
+    from sqlalchemy.orm import object_session
+    db = object_session(task)
+    if db is not None and getattr(task, "engineer_id", None):
+        cur = engineer_currency(db, db.get(models.User, task.engineer_id))
+        if cur:
+            return cur
+    return DEFAULT_CURRENCY
+
+
+def currency_fields(task):
+    code, sym = currency_of(task)
+    return {"currency": code, "currency_symbol": sym}
+
+
+def review_state(task, prog_completed=None):
+    """The two approval stages of a task, for the pages.
+
+    member / admin: none | pending | approved | rejected | locked
+    label: none | submitted | tionix_approved | tionix_rejected | admin_rejected | completed
+    """
+    cs = task.completion_status
+    skipped = task.member_review == "skipped"       # Super Admin decided directly
+    if cs == ACCEPTED or (prog_completed and cs is None):
+        return {"member": "skipped" if skipped else "approved", "admin": "approved", "label": "completed"}
+    if cs == SUBMITTED:
+        return {"member": "pending", "admin": "locked", "label": "submitted"}
+    if cs == MEMBER_APPROVED:
+        return {"member": "approved", "admin": "pending", "label": "tionix_approved"}
+    if cs == REWORK:
+        if task.admin_review == "rejected":
+            return {"member": "skipped" if skipped else "approved", "admin": "rejected", "label": "admin_rejected"}
+        return {"member": "rejected", "admin": "locked", "label": "tionix_rejected"}
+    return {"member": "none", "admin": "none", "label": "none"}
+
+
 def work_status(db, task, prog=None):
     """not_started | in_progress | submitted | rework | completed"""
     prog = prog or progress(db, task)
     if prog["is_completed"]:
         return "completed"
-    if task.completion_status == SUBMITTED:
-        return "submitted"
+    if task.completion_status in IN_REVIEW:
+        return "submitted"          # waiting for review (Tionix member or Super Admin)
     if task.completion_status == REWORK:
         return "rework"
     started = db.query(models.ProjectExecution).filter(
@@ -127,7 +192,7 @@ def is_open(db, task):
     """True while the engineer is still on this task: from assignment until
     he presses "I have completed" (or all his subtasks are done and none is
     running). If the member sends it back for rework, it is open again."""
-    if task.completion_status in (SUBMITTED, ACCEPTED):
+    if task.completion_status in IN_REVIEW + (ACCEPTED,):
         return False
     prog = progress(db, task)
     if prog["is_completed"]:
@@ -170,7 +235,7 @@ def project_status(db, tasks):
         prog = progress(db, t)
         if prog["is_completed"]:
             done += 1
-        elif t.completion_status == SUBMITTED:
+        elif t.completion_status in IN_REVIEW:
             waiting += 1
     if done == len(tasks):
         status = "completed"

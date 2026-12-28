@@ -62,7 +62,18 @@ export default function Signups() {
     }
   };
 
-  const ef = (id) => form[id] || { manager_id: "", ft: "", re: "" };
+  // country pricing (default rates per country), used to pre-fill engineer rates
+  const [prices, setPrices] = useState([]);
+  useEffect(() => {
+    axios.get("/api/country-pricing", authHeaders()).then((r) => setPrices(r.data)).catch(() => setPrices([]));
+  }, []);
+  const priceFor = (e) => prices.find((p) => p.country.toLowerCase() === (e.country || "").trim().toLowerCase());
+  const ef = (id) => {
+    if (form[id]) return form[id];
+    const e = data.engineers.find((x) => x.id === id);
+    const p = e && priceFor(e);
+    return { manager_id: "", ft: p ? String(p.ft_test_rate) : "", re: p ? String(p.retest_rate) : "" };
+  };
   const setEf = (id, k, v) => setForm((p) => ({ ...p, [id]: { ...ef(id), [k]: v } }));
   const input = "px-2 py-1.5 border border-gray-300 rounded-md text-sm w-full";
 
@@ -162,17 +173,30 @@ export default function Signups() {
                     {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                   </select>
                   <div className="grid grid-cols-2 gap-2">
-                    <input className={input} type="number" min="0" placeholder={t("FT rate / day")}
-                      value={ef(e.id).ft} onChange={(ev) => setEf(e.id, "ft", ev.target.value)} />
-                    <input className={input} type="number" min="0" placeholder={t("Retest rate / day")}
-                      value={ef(e.id).re} onChange={(ev) => setEf(e.id, "re", ev.target.value)} />
+                    {[["ft", "FT rate / day"], ["re", "Retest rate / day"]].map(([k, ph]) => (
+                      <div key={k} className="flex items-stretch">
+                        <span className="px-2 flex items-center rounded-l-md border border-r-0 border-gray-300 bg-gray-100 text-xs font-semibold text-gray-700"
+                          title={priceFor(e)?.currency || ""}>
+                          {priceFor(e)?.currency_symbol || priceFor(e)?.currency || "¤"}
+                        </span>
+                        <input className={`${input} rounded-l-none`} type="number" min="0" placeholder={t(ph)}
+                          value={ef(e.id)[k]} onChange={(ev) => setEf(e.id, k, ev.target.value)} />
+                      </div>
+                    ))}
                   </div>
+                  {priceFor(e) && (
+                    <p className="text-[11px] text-blue-700">
+                      {t("Filled in from the pricing for {c} ({cur}). You can change them.", { c: priceFor(e).country, cur: priceFor(e).currency })}
+                    </p>
+                  )}
                   <div className="flex gap-2 justify-end">
                     <button
                       onClick={() => act(`/api/signups/engineer/${e.id}/approve`, {
                         manager_id: Number(ef(e.id).manager_id),
                         ft_test_rate_per_day: Number(ef(e.id).ft),
                         retest_rate_per_day: Number(ef(e.id).re),
+                        rate_currency: priceFor(e)?.currency || null,
+                        rate_currency_symbol: priceFor(e)?.currency_symbol || null,
                       })}
                       disabled={!ef(e.id).manager_id || !ef(e.id).ft || !ef(e.id).re}
                       className="px-3 py-1.5 rounded-lg bg-emerald-600 disabled:bg-emerald-300 text-white text-xs font-semibold">{t("Approve")}</button>

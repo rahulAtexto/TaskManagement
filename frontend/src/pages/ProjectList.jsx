@@ -999,6 +999,7 @@ import React, { useState, useMemo, useEffect } from "react";
 import axios from "axios";
 import AdminTag from "../components/AdminTag";
 import ProjectStatusBadge from "../components/ProjectStatusBadge";
+import { DocumentsButton } from "../components/DocumentsModal";
 
 const BASE_URL = "/api";
 
@@ -1185,6 +1186,9 @@ function ProjectList() {
                       <th className="px-6 py-4 text-left font-medium">Type</th>
                       <th className="px-6 py-4 text-left font-medium">Location</th>
                       <th className="px-6 py-4 text-left font-medium">Deadline</th>
+                      <th className="px-6 py-4 text-left font-medium">Remarks</th>
+                      <th className="px-6 py-4 text-left font-medium">Documents</th>
+                      <th className="px-6 py-4 text-left font-medium">Status</th>
                     </tr>
                   </thead>
 
@@ -1203,7 +1207,6 @@ function ProjectList() {
                         <td className="px-6 py-4 font-semibold text-blue-700">
                           {project.project_id}
                           {project.created_by_admin && <AdminTag className="ml-2" />}
-                          <ProjectStatusBadge status={project.status} className="ml-2" />
                         </td>
                         <td className="px-6 py-4">{project.service || "—"}</td>
                         <td className="px-6 py-4">{project.project_type || "—"}</td>
@@ -1250,6 +1253,27 @@ function ProjectList() {
                               </button>
                             )
                           )}
+                        </td>
+                        {/* engineer's remarks and files appear after Tionix and the Super Admin approve the work */}
+                        <td className="px-4 py-4 text-gray-700 min-w-[180px] max-w-[240px]">
+                          {(project.engineer_remarks || []).length > 0 ? (
+                            <ul className="space-y-1">
+                              {project.engineer_remarks.map((rm, i) => (
+                                <li key={i} className="text-sm leading-snug">{rm}</li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <span className="text-xs text-gray-400">
+                              {project.is_completed ? "—" : "Available after approval"}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-4">
+                          <DocumentsButton docs={project.documents || []} title={`Documents · ${project.project_id}`}
+                            emptyText={project.is_completed ? "No documents" : "Available after approval"} />
+                        </td>
+                        <td className="px-4 py-4 whitespace-nowrap">
+                          <ProjectStatusBadge status={project.status} />
                         </td>
                       </tr>
                     ))}
@@ -1316,19 +1340,51 @@ function ProjectList() {
                         <th className="px-4 py-3 text-left w-16">Sr</th>
                         <th className="px-4 py-3 text-left">Subtask</th>
                         <th className="px-4 py-3 text-left">Remarks</th>
+                        <th className="px-4 py-3 text-left w-64">Documents</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {(report.subtasks || []).map((sub, i) => (
-                        <tr key={i} className="border-t hover:bg-gray-50">
-                          <td className="px-4 py-3">{i + 1}</td>
-                          <td className="px-4 py-3">{sub.subtask_name}</td>
-                          <td className="px-4 py-3">{sub.remarks || (sub.done ? "—" : "In progress")}</td>
-                        </tr>
-                      ))}
+                      {(() => {
+                        const rows = report.subtasks || [];
+                        // one Documents cell for all subtasks of the same engineer's task
+                        const span = rows.map((sub, i) => {
+                          if (i > 0 && rows[i - 1].task_id === sub.task_id) return 0;
+                          let n = 1;
+                          while (i + n < rows.length && rows[i + n].task_id === sub.task_id) n++;
+                          return n;
+                        });
+                        return rows.map((sub, i) => {
+                          const work = (report.task_work || {})[String(sub.task_id)];
+                          return (
+                            <tr key={i} className="border-t hover:bg-gray-50 align-top">
+                              <td className="px-4 py-3">{i + 1}</td>
+                              <td className="px-4 py-3">{sub.subtask_name}</td>
+                              <td className="px-4 py-3">{sub.remarks || (sub.done ? "—" : "In progress")}</td>
+                              {span[i] > 0 && (
+                                <td rowSpan={span[i]} className="px-4 py-3 border-l bg-white">
+                                  {work ? (
+                                    <div className="space-y-2">
+                                      <DocumentsButton docs={work.documents} title={`Documents · ${report.project_id}`}
+                                        emptyText="No documents" />
+                                      {work.remark && (
+                                        <p className="text-xs text-gray-600">
+                                          <span className="font-semibold text-gray-700">Engineer remark:</span> {work.remark}
+                                        </p>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    <span className="text-xs text-gray-400">Available after approval</span>
+                                  )}
+                                </td>
+                              )}
+                            </tr>
+                          );
+                        });
+                      })()}
                     </tbody>
                   </table>
                 </div>
+
               </>
             ) : null}
           </div>

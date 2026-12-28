@@ -3,6 +3,7 @@ import axios from "axios";
 import * as XLSX from "xlsx";
 import { saveAs } from "file-saver";
 import { formatHours } from "../utils/duration";
+import { money, currencyCode } from "../utils/money";
 
 const BASE_URL = "/api";
 
@@ -81,11 +82,12 @@ function TaskReport() {
       "Project Title": reportData.project_name || "-",
       "Client Name": reportData.client_name || "-",
       "Engineer": reportData.engineer_name || "-",
-      "Daily Rate (₹)": reportData.test_rate || 0,
+      "Currency": currencyCode(reportData),
+      "Daily Rate": reportData.test_rate || 0,
       "Time Worked": formatHours(reportData.total_working_hours, "0 min"),
       "Total Hours Worked (decimal)": reportData.total_working_hours || 0,
       "Billed Days": reportData.total_billed_days || 0,
-      "Total Amount (₹)": reportData.total_amount || 0,
+      "Total Amount": reportData.total_amount || 0,
       "Start Time": reportData.overall_start_time || "-",
       "End Time": reportData.overall_end_time || "Running",
     }];
@@ -133,11 +135,12 @@ function TaskReport() {
           "Project Title": r.project_name || "-",
           "Client Name": r.client_name || "-",
           "Engineer": r.engineer_name || "-",
-          "Daily Rate (₹)": r.test_rate || 0,
+          "Currency": currencyCode(r),
+          "Daily Rate": r.test_rate || 0,
           "Time Worked": formatHours(r.total_working_hours, "0 min"),
           "Total Hours (decimal)": r.total_working_hours || 0,
           "Billed Days": r.total_billed_days || 0,
-          "Total Amount (₹)": r.total_amount || 0,
+          "Total Amount": r.total_amount || 0,
           "Start Time": r.overall_start_time || "-",
           "End Time": r.overall_end_time || "Running",
         });
@@ -292,7 +295,8 @@ function TaskReport() {
                   </div>
                   <div className="bg-gray-50 p-4 rounded-xl">
                     <p className="text-xs text-gray-500">Total Amount</p>
-                    <p className="text-xl font-bold text-green-600">₹{report.total_amount}</p>
+                    <p className="text-xl font-bold text-green-600">{money(report, report.total_amount)}</p>
+                    <p className="text-[11px] text-gray-500">{currencyCode(report)} · {money(report, report.test_rate)} / day</p>
                   </div>
                 </div>
                 <p className="text-xs text-gray-500 -mt-6 mb-8">

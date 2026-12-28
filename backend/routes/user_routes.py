@@ -354,6 +354,8 @@ def create_user(
         status=access.ACTIVE,
         country=user.country,
         city=user.city,
+        rate_currency=(user.rate_currency or "").strip().upper()[:10] or None if user_type == ENGINEER else None,
+        rate_currency_symbol=(user.rate_currency_symbol or "").strip()[:10] or None if user_type == ENGINEER else None,
     )
     db.add(new_user)
     db.commit()
@@ -417,6 +419,13 @@ def update_user(
                 db.add(models.UserPermission(user_id=db_user.id, permission_code=perm))
         else:
             setattr(db_user, field, value)
+
+    # the engineer's currency changed: their tasks' rates are in it too
+    if "rate_currency" in changes and changes.get("rate_currency"):
+        db_user.rate_currency = str(changes["rate_currency"]).strip().upper()[:10]
+        db.query(models.TaskAssignment).filter(models.TaskAssignment.engineer_id == db_user.id).update(
+            {"rate_currency": db_user.rate_currency, "rate_currency_symbol": db_user.rate_currency_symbol},
+            synchronize_session=False)
 
     db_user.edited = True
     db_user.edit_count = (db_user.edit_count or 0) + 1
@@ -799,17 +808,38 @@ def get_client_projects(
     # The customer sees "completed" only once Tionix has accepted all the work;
     # work waiting for Tionix's check (or sent back for rework) is in progress.
     by_project = tl.tasks_by_project(db, {p.project_id for p in projects})
+    approved = _approved_work(db, by_project)
     result = []
     for p in projects:
         row = {c.name: getattr(p, c.name) for c in p.__table__.columns}
         st = tl.project_status(db, by_project.get(p.project_id, []))
         status = "in_progress" if st["status"] == "waiting_review" else st["status"]
+        work = approved.get(p.project_id, {"remarks": [], "documents": []})
         row.update({
             "status": status, "is_completed": status == "completed",
             "deadline_was": p.deadline_original if p.deadline_original and p.deadline_original != p.deadline else None,
+            # engineer's remarks and files: shown only after Tionix AND the Super Admin approved
+            "engineer_remarks": work["remarks"],
+            "documents": work["documents"],
         })
         result.append(row)
     return result
+
+
+def _approved_work(db, by_project):
+    """{project_id: {"remarks": [...], "documents": [...]}} from tasks that passed
+    both approvals. Internal review comments are never included."""
+    from routes.workflow_routes import task_documents      # local import: avoids a cycle
+    accepted = [t for tasks in by_project.values() for t in tasks if t.completion_status == tl.ACCEPTED]
+    docs = task_documents(db, [t.id for t in accepted])
+    out = {}
+    for t in accepted:
+        w = out.setdefault(t.project_id, {"remarks": [], "documents": []})
+        if t.completion_note:
+            w["remarks"].append(t.completion_note)
+        for d in docs.get(t.id, []):
+            w["documents"].append({k: d[k] for k in ("id", "name", "type", "size_bytes", "uploaded_at", "url")})
+    return out
 
 
 class DeadlineExtension(BaseModel):
@@ -997,7 +1027,7 @@ async def assign_task(
     engineer_id: int = Form(...),
     engineer_name: str = Form(""),
     test_rate: float = Form(0.0),
-    return_mode: str = Form(...),
+    return_mode: Optional[str] = Form(None),        # Return Details are optional
     return_address: Optional[str] = Form(None),
     return_contact: Optional[str] = Form(None),
     return_mobile: Optional[str] = Form(None),
@@ -1104,6 +1134,9 @@ async def assign_task(
             engineer_id=engineer_id,
             engineer_name=engineer_name or engineer.name,
             test_rate=test_rate,
+            # the rate is in the engineer's currency
+            rate_currency=(tl.engineer_currency(db, engineer) or (None, None))[0],
+            rate_currency_symbol=(tl.engineer_currency(db, engineer) or (None, None))[1],
             return_mode=return_mode,
             return_address=return_address,
             return_contact=return_contact,
@@ -1161,6 +1194,7 @@ async def assign_task(
             "engineer_id": assignment.engineer_id,
             "engineer_name": assignment.engineer_name,
             "test_rate": assignment.test_rate,
+            **tl.currency_fields(assignment),
             "return_mode": assignment.return_mode,
             "return_address": assignment.return_address,
             "return_contact": assignment.return_contact,
@@ -1944,6 +1978,7 @@ def get_assigned_tasks(
             "engineer_id": a.engineer_id,
             "engineer_name": a.engineer_name,
             "test_rate": a.test_rate,
+            **tl.currency_fields(a),
             "return_mode": a.return_mode,
             "return_address": a.return_address,
             "return_contact": a.return_contact,
@@ -2029,6 +2064,7 @@ def get_assigned_task(
         "engineer_id": task.engineer_id,
         "engineer_name": task.engineer_name,
         "test_rate": task.test_rate,
+        **tl.currency_fields(task),
         "return_mode": task.return_mode,
         "return_address": task.return_address,
         "return_contact": task.return_contact,
@@ -2104,6 +2140,7 @@ def get_my_tasks(db: Session = Depends(get_db), current_user = Depends(get_curre
             "project_id": task.project_id,
             "engineer_name": task.engineer_name,
             "test_rate": task.test_rate,
+            **tl.currency_fields(task),
             "return_mode": task.return_mode,
             "deadline": tl.customer_deadline(db, task.project_id),   # the customer's deadline
             "customer_deadline": tl.customer_deadline(db, task.project_id),
@@ -2591,8 +2628,8 @@ def start_project(task_id: int, db: Session = Depends(get_db), current_user = De
     prog = tl.progress(db, task)
     if prog["is_completed"]:
         raise HTTPException(400, "❌ Project already completed. Cannot restart.")
-    if task.completion_status == tl.SUBMITTED:
-        raise HTTPException(400, "The engineer has sent this task for review. Accept it or send it back first.")
+    if task.completion_status in tl.IN_REVIEW:
+        raise HTTPException(400, "The engineer has sent this task for review. Approve it or send it back first.")
     if prog["all_subtasks_done"]:
         raise HTTPException(400, "All subtasks are done. Waiting for the engineer to press 'I have completed'.")
 
@@ -2683,7 +2720,7 @@ def start_subtask(
 
     # 🔥 1. CHECK IF ALREADY COMPLETED (subtasks sent back for rework can be done again)
     task_row = db.query(models.TaskAssignment).filter(models.TaskAssignment.id == task_id).first()
-    if task_row.completion_status == tl.SUBMITTED:
+    if task_row.completion_status in tl.IN_REVIEW:
         raise HTTPException(400, "This task is waiting for review")
     if subtask.id in tl.done_subtask_ids(db, task_row):
         raise HTTPException(400, "Subtask already completed")
@@ -3005,7 +3042,7 @@ def get_unassigned_projects(
 def _reassign_info(db, a):
     ids = tl.assigned_subtask_ids(db, a.id)
     done = tl.done_subtask_ids(db, a) & set(ids)
-    finished = a.completion_status in (tl.SUBMITTED, tl.ACCEPTED) or (bool(ids) and len(done) >= len(ids))
+    finished = a.completion_status in tl.IN_REVIEW + (tl.ACCEPTED,) or (bool(ids) and len(done) >= len(ids))
     begun = tl.subtask_begun(db, a.id)
     # Only a task that has not started (no subtask begun) can go to another engineer
     return {"subtask_count": len(ids), "done_count": len(done), "subtask_begun": begun,
@@ -3038,6 +3075,7 @@ def get_assigned_tasks(
             "engineer_id": a.engineer_id,
             "engineer_name": a.engineer_name,
             "test_rate": a.test_rate,
+            **tl.currency_fields(a),
             "return_mode": a.return_mode,
             "return_address": a.return_address,
             "return_contact": a.return_contact,
@@ -3083,6 +3121,7 @@ def get_task_manage_list(
                 "stage": access.stage_of(task),
                 "engineer_name": task.engineer_name,
                 "test_rate": task.test_rate,
+                **tl.currency_fields(task),
                 "return_mode": task.return_mode,
                 "assigned_at": getattr(task, "assigned_at", None),
             })
@@ -3104,6 +3143,7 @@ def get_task_manage_list(
             "stage": access.stage_of(task),
             "engineer_name": task.engineer_name,
             "test_rate": task.test_rate,
+            **tl.currency_fields(task),
             "return_mode": task.return_mode,
             "assigned_at": getattr(task, "assigned_at", None),
         }
@@ -3311,6 +3351,7 @@ def get_task_report(
         total_amount = tl.amount(total_hours, rate_per_day)
 
         return {
+            **tl.currency_fields(task),          # amounts are in the engineer's currency
             "task_id": task.id,
             "project_id": task.project_id,
             "project_name": task.project_id,   # the project title
@@ -3360,11 +3401,11 @@ def get_client_project_report(
         is_assigned = len(tasks) > 0
 
         all_subtasks = []
-        execution_ids = [
-            e.execution_id for e in db.query(models.ProjectExecution).filter(
-                models.ProjectExecution.task_assignment_id.in_([t.id for t in tasks] or [0])
-            ).all() if getattr(e, "execution_id", None)
-        ]
+        execs = db.query(models.ProjectExecution).filter(
+            models.ProjectExecution.task_assignment_id.in_([t.id for t in tasks] or [0])
+        ).all()
+        exec_task = {e.execution_id: e.task_assignment_id for e in execs if getattr(e, "execution_id", None)}
+        execution_ids = list(exec_task)
         if execution_ids:
             rows = db.query(
                 models.ProjectSubtaskExecution, models.SubTask.subtask_name
@@ -3380,9 +3421,27 @@ def get_client_project_report(
                     "subtask_name": subtask_name or "Untitled",
                     "done": se.subtask_end_time is not None,
                     "remarks": getattr(se, "remarks", None),
+                    "task_id": exec_task.get(se.execution_id),
                 })
+        # one engineer's work stays together, so its documents can sit beside it
+        order = {t.id: i for i, t in enumerate(sorted(tasks, key=lambda x: x.id))}
+        all_subtasks.sort(key=lambda r: order.get(r["task_id"], 10**6))
 
+        work = _approved_work(db, {project.project_id: tasks}).get(
+            project.project_id, {"remarks": [], "documents": []})
+        # per task, only after the final approval: engineer's remark and files
+        from routes.workflow_routes import task_documents
+        approved = [t for t in tasks if t.completion_status == tl.ACCEPTED]
+        docs = task_documents(db, [t.id for t in approved])
+        task_work = {str(t.id): {
+            "remark": t.completion_note,
+            "documents": [{k: d[k] for k in ("id", "name", "type", "size_bytes", "uploaded_at", "url")}
+                          for d in docs.get(t.id, [])],
+        } for t in approved}
         return {
+            "task_work": task_work,
+            "engineer_remarks": work["remarks"],     # only after the final approval
+            "documents": work["documents"],
             "project_id": project.project_id,
             "project_name": project.project_id,   # the project title
             "project_type": getattr(project, "project_type", None),

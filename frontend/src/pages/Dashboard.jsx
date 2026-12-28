@@ -495,7 +495,7 @@
 //                   <tr key={task.id || task.project_id} className="hover:bg-gray-50 transition">
 //                     <td className="py-4 px-4 font-medium">#{task.project_id}</td>
 //                     <td className="py-4 px-4">{task.engineer_name || "—"}</td>
-//                     <td className="py-4 px-4 font-semibold text-blue-600">₹{task.test_rate || task.rate || 0}</td>
+//                     <td className="py-4 px-4 font-semibold text-blue-600">{money(task, task.test_rate || task.rate)}</td>
 //                     <td className="py-4 px-4 text-sm text-gray-500">
 //                       {dateField ? new Date(dateField).toLocaleDateString('en-IN') : "—"}
 //                     </td>
@@ -565,6 +565,7 @@ import axios from "axios";
 import WeekCharts from "../components/WeekCharts";
 import TopBar from "../components/TopBar";
 import { Link } from "react-router-dom";
+import { money } from "../utils/money";
 function Dashboard() {
   const [projects, setProjects] = useState([]);
   const [assignedTasks, setAssignedTasks] = useState([]);
@@ -911,7 +912,7 @@ function Dashboard() {
                           <tr key={task.id || task.project_id} className="hover:bg-gray-50 transition">
                             <td className="py-4 px-4 font-medium">{task.project_id}</td>
                             <td className="py-4 px-4">{task.engineer_name || "—"}</td>
-                            <td className="py-4 px-4 font-semibold text-blue-600">₹{task.test_rate || task.rate || 0}</td>
+                            <td className="py-4 px-4 font-semibold text-blue-600">{money(task, task.test_rate || task.rate)}</td>
                             <td className="py-4 px-4 text-sm text-gray-500">
                               {dateField ? new Date(dateField).toLocaleDateString('en-IN') : "—"}
                             </td>
