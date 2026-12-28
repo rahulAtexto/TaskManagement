@@ -31,6 +31,7 @@ import SubtleBackground from "./components/SubtleBackground.jsx";
 import Footer from "./components/Footer";
 import Signup from "./pages/Signup.jsx";
 import Signups from "./pages/Signups.jsx";
+import CountryPricing from "./pages/CountryPricing.jsx";
 import ProjectInbox from "./pages/ProjectInbox.jsx";
 import CollectDevice from "./pages/CollectDevice.jsx";
 import ProofReview from "./pages/ProofReview.jsx";
@@ -162,6 +163,7 @@ function App() {
                 <Route path="/add-location" element={<AddLocation />} />
                 <Route path="/location-list" element={<LocationList />} />
                 <Route path="/signups" element={<Signups />} />
+                <Route path="/country-pricing" element={<CountryPricing />} />
                 <Route path="/project-inbox" element={<ProjectInbox />} />
                 <Route path="/create-project" element={<AddProjects />} />
                 <Route path="/edit-project/:pk" element={<AddProjects />} />

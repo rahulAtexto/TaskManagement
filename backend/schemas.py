@@ -124,6 +124,8 @@ class UserCreate(BaseModel):
     # engineers belong to one Tionix member
     manager_id: Optional[int] = None
     country: Optional[str] = Field(None, max_length=100)
+    rate_currency: Optional[str] = Field(None, max_length=10)
+    rate_currency_symbol: Optional[str] = Field(None, max_length=10)
     city: Optional[str] = Field(None, max_length=100)
 
     # ====================== VALIDATORS ======================
@@ -179,6 +181,8 @@ class UserUpdate(BaseSchema):
     manager_id: int | None = None
     country: str | None = None
     city: str | None = None
+    rate_currency: str | None = Field(None, max_length=10)
+    rate_currency_symbol: str | None = Field(None, max_length=10)
 
 
 class UserOut(BaseSchema):
@@ -196,6 +200,8 @@ class UserOut(BaseSchema):
     status: str | None = None
     country: str | None = None
     city: str | None = None
+    rate_currency: str | None = None
+    rate_currency_symbol: str | None = None
 
 
 # ────────────────────────────────────────────────

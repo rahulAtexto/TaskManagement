@@ -92,6 +92,8 @@ class User(Base):
 
     ft_test_rate_per_day = Column(Float, nullable=True)
     retest_rate_per_day = Column(Float, nullable=True)
+    rate_currency = Column(String(10), nullable=True)          # e.g. INR, CNY (from country pricing)
+    rate_currency_symbol = Column(String(10), nullable=True)   # e.g. ₹, ¥
 
     is_active = Column(Boolean, default=True)
 
@@ -422,6 +424,22 @@ class DeviceProof(Base):
     review_note = Column(Text, nullable=True)
     reviewed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     reviewed_at = Column(DateTime, nullable=True)
+
+
+class CountryPricing(Base):
+    """Default engineer rates per country, set by the Super Admin.
+    Copied into a new engineer's rates when the country is chosen; the rates
+    stay editable per engineer."""
+    __tablename__ = "country_pricing"
+
+    id = Column(Integer, primary_key=True, index=True)
+    country = Column(String(100), nullable=False, unique=True, index=True)
+    currency = Column(String(10), nullable=False)
+    currency_symbol = Column(String(10), nullable=True)
+    ft_test_rate = Column(Float, nullable=False, default=0)
+    retest_rate = Column(Float, nullable=False, default=0)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    updated_by = Column(Integer, ForeignKey("users.id"), nullable=True)
 
 
 class DeviceProofItem(Base):

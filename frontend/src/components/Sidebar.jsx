@@ -12,6 +12,7 @@ import {
   UserCheck,
   ShieldCheck,
   Timer,
+  Coins,
 } from "lucide-react";
 import { useT, useI18n, LanguageSwitcher } from "../i18n";
 
@@ -115,6 +116,11 @@ function Sidebar({ role, isCollapsed, setIsCollapsed }) {
                 className={`flex items-center px-3 py-2 rounded-xl transition hover:bg-blue-50 ${isCollapsed ? "justify-center" : "gap-3"}`}>
                 <UserCheck size={20} className="text-blue-500" />
                 {!isCollapsed && <span>{t("Sign-up approvals")}</span>}
+              </Link>
+              <Link to="/country-pricing" onClick={(e) => handleIconClick(e)}
+                className={`flex items-center px-3 py-2 rounded-xl transition hover:bg-blue-50 ${isCollapsed ? "justify-center" : "gap-3"}`}>
+                <Coins size={20} className="text-blue-500" />
+                {!isCollapsed && <span>{t("Country pricing")}</span>}
               </Link>
               <Link to="/project-inbox" onClick={(e) => handleIconClick(e)}
                 className={`flex items-center px-3 py-2 rounded-xl transition hover:bg-blue-50 ${isCollapsed ? "justify-center" : "gap-3"}`}>

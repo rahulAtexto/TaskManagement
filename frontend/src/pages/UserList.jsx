@@ -424,6 +424,7 @@ function UserList() {
       mobile_number: item.mobile_number || "",
       user_type: item.user_type || "user",
       ft_test_rate_per_day: item.ft_test_rate_per_day || "",
+      rate_symbol: item.rate_currency_symbol || item.rate_currency || "",
       retest_rate_per_day: item.retest_rate_per_day || "",
       is_active: item.is_active ?? true,
       manager_id: item.manager_id ? String(item.manager_id) : "",
@@ -533,8 +534,8 @@ function UserList() {
                       </span>
                     </td>
 
-                    <td className="px-5 py-3">₹ {u.ft_test_rate_per_day || 0}</td>
-                    <td className="px-5 py-3">₹ {u.retest_rate_per_day || 0}</td>
+                    <td className="px-5 py-3 whitespace-nowrap">{u.rate_currency_symbol || u.rate_currency || "₹"} {u.ft_test_rate_per_day || 0}</td>
+                    <td className="px-5 py-3 whitespace-nowrap">{u.rate_currency_symbol || u.rate_currency || "₹"} {u.retest_rate_per_day || 0}</td>
 
                     <td className="px-5 py-3">
                       <span
@@ -594,20 +595,30 @@ function UserList() {
 
             {form.user_type === "engineer" && (
               <>
-                <input
-                  type="number"
-                  placeholder="FT Rate / Day"
-                  value={form.ft_test_rate_per_day}
-                  onChange={(e) => setForm({ ...form, ft_test_rate_per_day: e.target.value })}
-                  className="w-full bg-gray-50 border px-3 py-2 rounded-lg"
-                />
-                <input
-                  type="number"
-                  placeholder="Retest Rate / Day"
-                  value={form.retest_rate_per_day}
-                  onChange={(e) => setForm({ ...form, retest_rate_per_day: e.target.value })}
-                  className="w-full bg-gray-50 border px-3 py-2 rounded-lg"
-                />
+                <div className="flex items-stretch">
+                  <span className="px-3 flex items-center justify-center min-w-[48px] rounded-l-lg border border-r-0 bg-gray-100 text-sm font-semibold text-gray-700">
+                    {form.rate_symbol || "₹"}
+                  </span>
+                  <input
+                    type="number"
+                    placeholder="FT Rate / Day"
+                    value={form.ft_test_rate_per_day}
+                    onChange={(e) => setForm({ ...form, ft_test_rate_per_day: e.target.value })}
+                    className="w-full bg-gray-50 border px-3 py-2 rounded-r-lg"
+                  />
+                </div>
+                <div className="flex items-stretch">
+                  <span className="px-3 flex items-center justify-center min-w-[48px] rounded-l-lg border border-r-0 bg-gray-100 text-sm font-semibold text-gray-700">
+                    {form.rate_symbol || "₹"}
+                  </span>
+                  <input
+                    type="number"
+                    placeholder="Retest Rate / Day"
+                    value={form.retest_rate_per_day}
+                    onChange={(e) => setForm({ ...form, retest_rate_per_day: e.target.value })}
+                    className="w-full bg-gray-50 border px-3 py-2 rounded-r-lg"
+                  />
+                </div>
               </>
             )}
 

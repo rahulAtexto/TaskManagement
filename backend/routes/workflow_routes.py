@@ -20,6 +20,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import access
@@ -746,6 +747,73 @@ def proof_device_photo(proof_id: int, item_id: int, db: Session = Depends(get_db
     if not item.device_photo or not os.path.isfile(path):
         raise HTTPException(404, "Not found")
     return FileResponse(path, headers={"Cache-Control": "private, no-store"})
+
+
+# ───────────────────────── country pricing ─────────────────────────
+class CountryPriceIn(BaseModel):
+    country: str
+    currency: str
+    currency_symbol: Optional[str] = None
+    ft_test_rate: float
+    retest_rate: float
+
+
+def _price_out(p):
+    return {"id": p.id, "country": p.country, "currency": p.currency, "currency_symbol": p.currency_symbol,
+            "ft_test_rate": p.ft_test_rate, "retest_rate": p.retest_rate, "updated_at": tl._iso(p.updated_at)}
+
+
+@router.get("/country-pricing")
+def list_country_pricing(country: Optional[str] = None, db: Session = Depends(get_db),
+                         current_user=Depends(get_current_user)):
+    """Default engineer rates per country. Members read them to fill in a new
+    engineer's rates; only the Super Admin changes them."""
+    access.require_role(current_user, SUPERADMIN, MEMBER)
+    q = db.query(models.CountryPricing)
+    if country:
+        q = q.filter(func.lower(models.CountryPricing.country) == country.strip().lower())
+    return [_price_out(p) for p in q.order_by(models.CountryPricing.country).all()]
+
+
+@router.put("/country-pricing")
+def save_country_pricing(body: CountryPriceIn, db: Session = Depends(get_db),
+                         current_user=Depends(get_current_user)):
+    """Add a country or change its rates. Engineers created earlier keep their own rates."""
+    access.require_role(current_user, SUPERADMIN)
+    country = body.country.strip()[:100]
+    currency = body.currency.strip().upper()[:10]
+    if not country:
+        raise HTTPException(400, "Please choose the country")
+    if not re.fullmatch(r"[A-Z]{2,10}", currency):
+        raise HTTPException(400, "Currency must be a code like INR, CNY or USD")
+    if not (body.ft_test_rate > 0 and body.retest_rate > 0):
+        raise HTTPException(400, "Both rates must be more than 0")
+    row = db.query(models.CountryPricing).filter(
+        func.lower(models.CountryPricing.country) == country.lower()).first()
+    if not row:
+        row = models.CountryPricing(country=country)
+        db.add(row)
+    row.currency = currency
+    row.currency_symbol = (body.currency_symbol or "").strip()[:10] or None
+    row.ft_test_rate = round(body.ft_test_rate, 2)
+    row.retest_rate = round(body.retest_rate, 2)
+    row.updated_by = current_user.id
+    row.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(row)
+    return _price_out(row)
+
+
+@router.delete("/country-pricing/{price_id}")
+def delete_country_pricing(price_id: int, db: Session = Depends(get_db),
+                           current_user=Depends(get_current_user)):
+    access.require_role(current_user, SUPERADMIN)
+    row = db.query(models.CountryPricing).filter(models.CountryPricing.id == price_id).first()
+    if not row:
+        raise HTTPException(404, "Not found")
+    db.delete(row)
+    db.commit()
+    return {"message": "Deleted"}
 
 
 # ───────────────────────── live location ─────────────────────────

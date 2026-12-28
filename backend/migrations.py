@@ -15,6 +15,8 @@ NEW_COLUMNS = {
         "manager_id": "INTEGER",
         "status": "VARCHAR(20)",
         "country": "VARCHAR(100)",
+        "rate_currency": "VARCHAR(10)",
+        "rate_currency_symbol": "VARCHAR(10)",
         "city": "VARCHAR(100)",
         "skills": "VARCHAR(255)",
         "id_proof_file": "VARCHAR(255)",

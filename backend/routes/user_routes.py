@@ -354,6 +354,8 @@ def create_user(
         status=access.ACTIVE,
         country=user.country,
         city=user.city,
+        rate_currency=(user.rate_currency or "").strip().upper()[:10] or None if user_type == ENGINEER else None,
+        rate_currency_symbol=(user.rate_currency_symbol or "").strip()[:10] or None if user_type == ENGINEER else None,
     )
     db.add(new_user)
     db.commit()
