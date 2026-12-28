@@ -429,12 +429,15 @@
 import { useState, useEffect } from "react";
 import axios from "axios";
 import { usePopup } from "../utils/PopupContext";
+import ChangeEngineerModal from "../components/ChangeEngineerModal";
 
 function TaskAssignList() {
   const [activeTab, setActiveTab] = useState("unassigned");
   const [unassignedProjects, setUnassignedProjects] = useState([]);
   const [assignedTasks, setAssignedTasks] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [reload, setReload] = useState(0);
+  const [moving, setMoving] = useState(null);           // task in the "Change engineer" popup
   const { showPopup } = usePopup();
 
   const token = localStorage.getItem("token");
@@ -466,7 +469,8 @@ function TaskAssignList() {
     };
 
     loadData();
-  }, [token]);
+  }, [token, reload]);
+
 
   return (
 <div className="min-h-screen p-6 relative z-10">
@@ -527,7 +531,7 @@ function TaskAssignList() {
                     <th className="px-6 py-4 text-left">City</th>
                     <th className="px-6 py-4 text-left">No. of Days</th>
                     <th className="px-6 py-4 text-left">Deadline</th>
-                    <th className="px-6 py-4 text-left">Client ID</th>
+                    <th className="px-6 py-4 text-left">Client Name</th>
                     <th className="px-6 py-4 text-left">Pickup Type</th>
                     <th className="px-6 py-4 text-left">Contact Person</th>
                     <th className="px-6 py-4 text-left">Phone</th>
@@ -558,7 +562,7 @@ function TaskAssignList() {
                         <td className="px-6 py-4 text-red-600">
                           {p.deadline ? new Date(p.deadline).toLocaleDateString() : "-"}
                         </td>
-                        <td className="px-6 py-4">{p.client_id || "-"}</td>
+                        <td className="px-6 py-4">{p.client_name || "-"}</td>
                         <td className="px-6 py-4">{p.pickup_type || "-"}</td>
                         <td className="px-6 py-4">{p.contact_person || "-"}</td>
                         <td className="px-6 py-4">{p.phone || "-"}</td>
@@ -588,6 +592,7 @@ function TaskAssignList() {
                   <tr>
                     <th className="px-4 py-3 text-left">#</th>
                     <th className="px-4 py-3 text-left">Project Title</th>
+                    <th className="px-4 py-3 text-left">Client Name</th>
                     <th className="px-4 py-3 text-left">Engineer Name</th>
                     <th className="px-4 py-3 text-left">Test Rate</th>
                     <th className="px-4 py-3 text-left">Return Mode</th>
@@ -597,12 +602,13 @@ function TaskAssignList() {
                     <th className="px-4 py-3 text-left">Return Email</th>
                     <th className="px-4 py-3 text-left">Assigned At</th>
                     <th className="px-4 py-3 text-center">Status</th>
+                    <th className="px-4 py-3 text-center">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {assignedTasks.length === 0 ? (
                     <tr>
-                      <td colSpan="11" className="text-center py-12 text-gray-500">
+                      <td colSpan="13" className="text-center py-12 text-gray-500">
                         No assigned tasks yet
                       </td>
                     </tr>
@@ -611,6 +617,7 @@ function TaskAssignList() {
                       <tr key={task.id} className="border-t hover:bg-blue-50/40">
                         <td className="px-4 py-3">{index + 1}</td>
                         <td className="px-4 py-3 font-medium">{task.project_id}</td>
+                        <td className="px-4 py-3">{task.client_name || "-"}</td>
                         <td className="px-4 py-3 font-medium">{task.engineer_name}</td>
                         <td className="px-4 py-3">₹ {task.test_rate || 0}</td>
                         <td className="px-4 py-3">{task.return_mode || "-"}</td>
@@ -625,6 +632,23 @@ function TaskAssignList() {
                           <span className="bg-green-100 text-green-700 px-3 py-1 rounded-full text-xs font-medium">
                             ASSIGNED
                           </span>
+                          {task.subtask_count > 0 && (
+                            <div className="text-xs text-gray-500 mt-1">{task.done_count}/{task.subtask_count} done</div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          {task.can_reassign ? (
+                            <button
+                              onClick={() => setMoving(task)}
+                              className="px-3 py-1.5 bg-blue-600 text-white rounded-lg text-xs hover:bg-blue-700 whitespace-nowrap"
+                            >
+                              {localStorage.getItem("role") === "superadmin" ? "Change engineer / member" : "Change engineer"}
+                            </button>
+                          ) : (
+                            <span className="text-xs text-gray-400">
+                              {["submitted", "accepted"].includes(task.completion_status) ? "Completed" : "Started"}
+                            </span>
+                          )}
                         </td>
                       </tr>
                     ))
@@ -635,6 +659,14 @@ function TaskAssignList() {
           </div>
         )}
       </div>
+
+      {moving && (
+        <ChangeEngineerModal
+          task={moving}
+          onClose={() => setMoving(null)}
+          onDone={() => { setMoving(null); setReload((n) => n + 1); }}
+        />
+      )}
     </div>
   );
 }

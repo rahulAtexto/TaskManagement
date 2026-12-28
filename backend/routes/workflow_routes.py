@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 import access
 import models
 import task_logic as tl
+from watermark import add_watermark
 from access import CLIENT, ENGINEER, MEMBER, SUPERADMIN, role_of
 from routes.user_routes import (
     check_user_id_username_conflict,
@@ -33,6 +34,7 @@ from routes.user_routes import (
     limiter,
     pwd_context,
     UPLOAD_DIR as USER_UPLOAD_DIR,   # the Documents folder, served at /Documents/
+    validate_member,
 )
 
 router = APIRouter(prefix="/api", tags=["Workflow"])
@@ -559,6 +561,8 @@ def submit_proof(
     if latitude is None:
         raise HTTPException(400, "Location is required. Please allow location access.")
 
+    device_file = _save_upload(device_photo, PROOF_DIR, IMAGE_TYPES, "Device photo")
+    add_watermark(os.path.join(PROOF_DIR, device_file))     # Tionix logo on the device photo only
     proof = models.DeviceProof(
         assignment_id=task.id,
         engineer_id=current_user.id,
@@ -566,7 +570,7 @@ def submit_proof(
         model_number=model_number.strip()[:100],
         imei=imei,
         signer_name=signer_name.strip()[:150],
-        device_photo=_save_upload(device_photo, PROOF_DIR, IMAGE_TYPES, "Device photo"),
+        device_photo=device_file,
         selfie=_save_upload(selfie, PROOF_DIR, IMAGE_TYPES, "Selfie"),
         signature=_save_upload(signature, PROOF_DIR, IMAGE_TYPES, "Signature"),
         latitude=latitude, longitude=longitude, accuracy_m=accuracy_m,
@@ -645,7 +649,8 @@ def review_proof(proof_id: int, body: ProofReview, db: Session = Depends(get_db)
             # The time limit is now set by the member's timer (when assigning or later
             # on the Deadlines page), so approving no longer asks for a timeline.
             task.stage = "approved"
-            tl.release_timer(task)   # the time limit starts counting now
+            # The time limit does not start here: it counts only while the
+            # member's session is open (Start / End in Manage Task).
             tl.log(db, task, "proof_approved", current_user)
         proof.status = "approved"
     elif body.decision == "reject":
@@ -828,9 +833,10 @@ def task_timer(task_id: int, body: TimerAction, db: Session = Depends(get_db),
 
     now = datetime.utcnow()
     act = body.action
+    live = tl.timer_can_run(db, task)
     if act == "start":
         d = delta()
-        tl.start_timer(task, d)
+        tl.start_timer(task, d, running=live)
         detail = tl.describe_delta(d)
     elif act == "pause":
         if task.timer_status != "running":
@@ -840,6 +846,9 @@ def task_timer(task_id: int, body: TimerAction, db: Session = Depends(get_db),
     elif act == "resume":
         if task.timer_status != "paused":
             raise HTTPException(400, "The timer is not paused")
+        if not live:
+            raise HTTPException(400, "The timer counts only during a session. "
+                                     "Press Start in Manage Task to resume it.")
         task.timeline_end = now + timedelta(seconds=task.timer_remaining_s or 0)
         task.timer_status = "running"
         task.timer_remaining_s = None
@@ -852,7 +861,7 @@ def task_timer(task_id: int, body: TimerAction, db: Session = Depends(get_db),
         elif task.timer_status in ("paused", "waiting"):
             task.timer_remaining_s = max(task.timer_remaining_s or 0, 0) + int(d.total_seconds())
         else:
-            tl.start_timer(task, d)
+            tl.start_timer(task, d, running=live)
         detail = "+" + tl.describe_delta(d)
     elif act == "set":
         if not body.end_at:
@@ -862,8 +871,8 @@ def task_timer(task_id: int, body: TimerAction, db: Session = Depends(get_db),
             end = end.astimezone(timezone.utc).replace(tzinfo=None)
         if end <= now:
             raise HTTPException(400, "The new end must be in the future")
-        if tl.device_pending(task):
-            # still waiting for the device: keep the time, start it on approval
+        if not live:
+            # no session open: keep the time, it counts from the next Start
             tl.start_timer(task, end - now)
             tl.log(db, task, "timer_" + act, current_user, tl._iso(end))
             db.commit()
@@ -908,6 +917,7 @@ def complete_task(task_id: int, body: CompleteBody, db: Session = Depends(get_db
         models.ProjectExecution.end_time.is_(None)).first()
     if open_exec:
         open_exec.end_time = datetime.now()
+    tl.session_ended(task)      # the session is over, so the time limit pauses
 
     task.completion_status = tl.SUBMITTED
     task.completion_note = (body.note or "").strip()[:2000] or None
@@ -915,6 +925,23 @@ def complete_task(task_id: int, body: CompleteBody, db: Session = Depends(get_db
     tl.log(db, task, "completed", current_user, task.completion_note)
     db.commit()
     return {"message": "Sent to your member for review", "work_status": "submitted"}
+
+
+@router.post("/tasks/{task_id}/complete/cancel")
+def cancel_completion(task_id: int, db: Session = Depends(get_db),
+                      current_user=Depends(get_current_user)):
+    """The engineer takes back his "I have completed" while the member has not
+    reviewed it yet. The task goes back to him (or back to rework)."""
+    access.require_role(current_user, ENGINEER)
+    task = access.get_assignment(db, current_user, task_id)
+    if task.completion_status != tl.SUBMITTED:
+        raise HTTPException(400, "This task is not waiting for review, so there is nothing to cancel")
+    task.completion_status = tl.REWORK if task.rework_since else None
+    task.completed_at = None
+    tl.log(db, task, "completion_cancelled", current_user)
+    db.commit()
+    return {"message": "Completion cancelled. The task is back with you.",
+            "work_status": tl.work_status(db, task)}
 
 
 class CompletionReview(BaseModel):
@@ -961,3 +988,117 @@ def review_completion(task_id: int, body: CompletionReview, db: Session = Depend
         raise HTTPException(400, "decision must be accept or rework")
     db.commit()
     return {"message": msg, "work_status": tl.work_status(db, task)}
+
+
+# ───────────────────────── change the engineer of a task ─────────────────────────
+class TaskReassign(BaseModel):
+    engineer_id: Optional[int] = None    # new engineer (leave empty to keep him)
+    member_id: Optional[int] = None      # new Tionix member: Super Admin only
+    return_mode: Optional[str] = None
+    return_address: Optional[str] = None
+    return_contact: Optional[str] = None
+    return_mobile: Optional[str] = None
+    return_email: Optional[str] = None
+
+
+def _rate_for(engineer, project):
+    t = (getattr(project, "project_type", None) or "").strip().lower()
+    field = t == "test" or "field" in t or "ft" in t
+    return (engineer.ft_test_rate_per_day if field else engineer.retest_rate_per_day) or 0
+
+
+def _device_done(db, project_id, engineer_id):
+    sibling_ids = [r[0] for r in db.query(models.TaskAssignment.id).filter(
+        models.TaskAssignment.project_id == project_id)]
+    return bool(sibling_ids) and db.query(models.DeviceProof).filter(
+        models.DeviceProof.assignment_id.in_(sibling_ids),
+        models.DeviceProof.engineer_id == engineer_id,
+        models.DeviceProof.kind != "return",
+        models.DeviceProof.status == "approved",
+    ).first() is not None
+
+
+@router.post("/tasks/{task_id}/reassign")
+def reassign_task(task_id: int, body: TaskReassign, db: Session = Depends(get_db),
+                  current_user=Depends(get_current_user)):
+    """Give a task that has not started to another engineer and/or (Super
+    Admin only) to another Tionix member.
+
+    Only while the engineer has not begun any subtask. Once work has begun
+    the task (and its billing) stays with that engineer. The new engineer
+    collects the device first, unless he already had his own collection
+    proof approved on this project."""
+    access.require_role(current_user, SUPERADMIN, MEMBER)
+    task = access.get_assignment(db, current_user, task_id)
+    if task.completion_status in (tl.SUBMITTED, tl.ACCEPTED):
+        raise HTTPException(400, "This task is already completed, so it can't be moved")
+    if tl.subtask_begun(db, task.id):
+        raise HTTPException(400, f"{task.engineer_name or 'The engineer'} has already started this task, "
+                                 "so it stays with them. Only tasks that have not started can be moved.")
+    member = None
+    if body.member_id and body.member_id != task.member_id:
+        if role_of(current_user) != SUPERADMIN:
+            raise HTTPException(403, "Only the Super Admin can change the Tionix member")
+        member = validate_member(db, body.member_id)
+    if body.engineer_id in (None, task.engineer_id):
+        if member is None:
+            raise HTTPException(400, "Please choose a new engineer or a new Tionix member")
+        old_member = db.query(models.User).filter(models.User.id == task.member_id).first()
+        task.member_id = member.id
+        tl.log(db, task, "member_changed", current_user,
+               f"{getattr(old_member, 'name', None) or '-'} → {member.name}")
+        db.commit()
+        return {"message": f"Task moved to {member.name}", "id": task.id, "moved": "member"}
+    new = access.users_query(db, current_user).filter(
+        models.User.id == body.engineer_id,
+        models.User.user_type == ENGINEER,
+        models.User.is_active == True,  # noqa: E712
+    ).first()
+    if not new:
+        raise HTTPException(400, "Please choose a valid active engineer")
+    busy_on = tl.busy_engineers(db).get(new.id)
+    if busy_on is not None:
+        raise HTTPException(400, f"{new.name} is still working on project {busy_on}. "
+                                 "Choose an engineer who is free.")
+    project = db.query(models.Project).filter(models.Project.project_id == task.project_id).first()
+    old_name = task.engineer_name or "engineer"
+    # The first engineer's open shift ends now (hours count only from subtask times)
+    for ex in db.query(models.ProjectExecution).filter(
+            models.ProjectExecution.task_assignment_id == task.id,
+            models.ProjectExecution.end_time.is_(None)):
+        ex.end_time = datetime.now()
+    stage = "approved" if _device_done(db, task.project_id, new.id) else "collection"
+    ret = {k: v for k, v in body.model_dump().items() if k != "engineer_id" and v is not None}
+    if "return_mode" in ret and not ret["return_mode"].strip():
+        raise HTTPException(400, "Please choose the return mode")
+
+    for p in db.query(models.DeviceProof).filter(
+            models.DeviceProof.assignment_id == task.id,
+            models.DeviceProof.status == "submitted"):
+        p.status = "rejected"
+        p.review_note = "Task moved to another engineer"
+    left = None
+    if task.timer_status in ("running", "waiting", "paused"):
+        if task.timer_status == "running" and task.timeline_end:
+            left = (task.timeline_end - datetime.utcnow()).total_seconds()
+        else:
+            left = task.timer_remaining_s or 0
+    task.engineer_id = new.id
+    task.engineer_name = new.name
+    task.test_rate = _rate_for(new, project)
+    task.stage = stage
+    for k, v in ret.items():
+        setattr(task, k, v)
+    if left is not None:
+        tl.start_timer(task, timedelta(seconds=max(int(left), 0)))   # waits for the next Start
+    tl.log(db, task, "reassigned", current_user, f"{old_name} → {new.name}")
+    msg = f"Task moved to {new.name}"
+    if member is not None:
+        old_member = db.query(models.User).filter(models.User.id == task.member_id).first()
+        task.member_id = member.id
+        tl.log(db, task, "member_changed", current_user,
+               f"{getattr(old_member, 'name', None) or '-'} → {member.name}")
+        msg += f" (Tionix member: {member.name})"
+    db.commit()
+    return {"message": msg, "id": task.id, "moved": "task"}
+

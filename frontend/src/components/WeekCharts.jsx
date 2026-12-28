@@ -12,6 +12,7 @@ import axios from "axios";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, ResponsiveContainer, Tooltip } from "recharts";
 import { useT, useI18n } from "../i18n";
 import { formatHours } from "../utils/duration";
+import { isRedTheme } from "../utils/theme";
 
 const dayTitle = (iso, lang) =>
   new Date(iso + "T00:00:00").toLocaleDateString(lang === "zh" ? "zh-CN" : "en-IN", {
@@ -77,6 +78,7 @@ function HoursTip({ active, payload }) {
 export default function WeekCharts({ engineer = false }) {
   const t = useT();
   const { lang } = useI18n();
+  const lineColor = isRedTheme() ? "#dc2626" : "#2563eb";
   const [week, setWeek] = useState(0);
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -143,7 +145,7 @@ export default function WeekCharts({ engineer = false }) {
             <XAxis dataKey="label" tick={{ fill: "#9ca3af", fontSize: 12 }} tickLine={false} axisLine={false} />
             <YAxis allowDecimals={false} tick={{ fill: "#9ca3af", fontSize: 12 }} tickLine={false} axisLine={false} />
             <Tooltip content={<PerformanceTip />} />
-            <Line type="monotone" dataKey="assigned" name="Assigned" stroke="#2563eb" strokeWidth={3} dot={{ r: 3 }} activeDot={{ r: 6 }} />
+            <Line type="monotone" dataKey="assigned" name="Assigned" stroke={lineColor} strokeWidth={3} dot={{ r: 3 }} activeDot={{ r: 6 }} />
             <Line type="monotone" dataKey="completed" name="Completed" stroke="#4ade80" strokeWidth={3} dot={{ r: 3 }} activeDot={{ r: 6 }} />
           </LineChart>
         </ResponsiveContainer>
@@ -169,7 +171,7 @@ export default function WeekCharts({ engineer = false }) {
             <XAxis dataKey="label" tick={{ fill: "#9ca3af", fontSize: 12 }} tickLine={false} axisLine={false} />
             <YAxis tickFormatter={(v) => `${v}h`} tick={{ fill: "#9ca3af", fontSize: 12 }} tickLine={false} axisLine={false} />
             <Tooltip content={<HoursTip />} />
-            <Line type="monotone" dataKey="hours" stroke="#2563eb" strokeWidth={3} dot={{ r: 4 }} activeDot={{ r: 6 }} />
+            <Line type="monotone" dataKey="hours" stroke={lineColor} strokeWidth={3} dot={{ r: 4 }} activeDot={{ r: 6 }} />
           </LineChart>
         </ResponsiveContainer>
       </div>

@@ -14,9 +14,11 @@ Timer
   The member sets a time limit when assigning, and can pause, resume, give
   more time or set a new end. Times are stored in UTC. While paused, the time
   left is kept in timer_remaining_s.
-  While the engineer still has to collect the device (stage is not approved),
-  the timer waits ("waiting") with its full time kept in timer_remaining_s.
-  It starts running when the member approves the collection proof.
+  The time limit counts only while a work session is open: from the
+  member's "Start" in Manage Task until "End". Before the first session the
+  timer waits ("waiting", also while the device is still being collected);
+  "End" pauses it and the next "Start" resumes it. The time left is kept in
+  timer_remaining_s while it is not running.
 """
 from datetime import datetime, timedelta, timezone
 import re
@@ -67,6 +69,14 @@ def done_subtask_ids(db, task):
             continue          # finished before the rework: must be done again
         done.add(sid)
     return done
+
+
+def subtask_begun(db, task_id):
+    """True once the engineer has started any subtask of this task."""
+    return db.query(models.ProjectSubtaskExecution.subtask_execution_id).join(
+        models.ProjectExecution,
+        models.ProjectSubtaskExecution.execution_id == models.ProjectExecution.execution_id,
+    ).filter(models.ProjectExecution.task_assignment_id == task_id).first() is not None
 
 
 def running_subtask(db, task_id):
@@ -237,24 +247,49 @@ def device_pending(task):
     return (task.stage or "approved") != "approved"
 
 
-def start_timer(task, delta):
-    if device_pending(task):
-        task.timeline_start = None
+def session_open(db, task_id):
+    """True while the member's work session (Start ... End) is open."""
+    return db.query(models.ProjectExecution.execution_id).filter(
+        models.ProjectExecution.task_assignment_id == task_id,
+        models.ProjectExecution.end_time.is_(None),
+    ).first() is not None
+
+
+def timer_can_run(db, task):
+    """The time limit counts only during a session, once the device is collected."""
+    return not device_pending(task) and session_open(db, task.id)
+
+
+def start_timer(task, delta, running=False):
+    """Set the time limit to delta. It counts down only when running is True
+    (a session is open); otherwise the time is kept until the next Start."""
+    if not running:
+        # never ran yet -> "waiting"; ran before (session ended) -> "paused"
+        task.timer_status = "paused" if task.timeline_start else "waiting"
         task.timeline_end = None
-        task.timer_status = "waiting"
         task.timer_remaining_s = int(delta.total_seconds())
         return
     now = datetime.utcnow()
-    task.timeline_start = now
+    task.timeline_start = task.timeline_start or now
     task.timeline_end = now + delta
     task.timer_status = "running"
     task.timer_remaining_s = None
 
 
-def release_timer(task):
-    """The collection proof was approved: a waiting timer starts counting now."""
-    if task.timer_status == "waiting":
-        start_timer(task, timedelta(seconds=max(task.timer_remaining_s or 0, 0)))
+def session_started(task):
+    """The member pressed Start: a waiting or paused timer counts again."""
+    if task.timer_status in ("waiting", "paused"):
+        start_timer(task, timedelta(seconds=max(task.timer_remaining_s or 0, 0)), running=True)
+        return True
+    return False
+
+
+def session_ended(task):
+    """The member pressed End: a running timer pauses, keeping the time left."""
+    if task.timer_status == "running":
+        freeze_timer(task, "paused")
+        return True
+    return False
 
 
 def freeze_timer(task, status):

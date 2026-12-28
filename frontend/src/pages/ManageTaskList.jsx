@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import axios from "axios";
 import { usePopup } from "../utils/PopupContext";
+import ChangeEngineerModal from "../components/ChangeEngineerModal";
 
 function TaskManageList() {
   const [activeTab, setActiveTab] = useState("not-started"); // "not-started" | "in-progress" | "completed"
@@ -8,6 +9,9 @@ function TaskManageList() {
   const [inProgressTasks, setInProgressTasks] = useState([]);
   const [completedTasks, setCompletedTasks] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [reload, setReload] = useState(0);
+  const [moving, setMoving] = useState(null);       // task in the "Change engineer" popup
+  const canMove = ["superadmin", "member"].includes(localStorage.getItem("role"));
   const { showPopup } = usePopup();
 
   const token = localStorage.getItem("token");
@@ -34,7 +38,8 @@ function TaskManageList() {
         allTasks.forEach((task) => {
           if (task.is_completed === true || task.end_time) {
             completed.push(task);
-          } else if (task.is_started === true || task.start_time) {
+          } else if (task.subtask_begun || task.done_count > 0 || task.completion_status) {
+            // started = the engineer has begun a subtask; it then stays with him
             inProgress.push(task);
           } else {
             notStarted.push(task);
@@ -53,7 +58,7 @@ function TaskManageList() {
     };
 
     loadData();
-  }, [token]);
+  }, [token, reload]);
 
   return (
 <div className="min-h-screen p-6 relative z-10">
@@ -112,26 +117,37 @@ function TaskManageList() {
                     <th className="px-6 py-4 text-left">#</th>
                     <th className="px-6 py-4 text-left">Project Title</th>
                     <th className="px-6 py-4 text-left">Engineer</th>
+                    <th className="px-6 py-4 text-left">Tionix Member</th>
                     <th className="px-6 py-4 text-left">Project Type</th>
                     <th className="px-6 py-4 text-left">Rate</th>
                     <th className="px-6 py-4 text-center">Status</th>
+                    <th className="px-6 py-4 text-center">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {notStartedTasks.length === 0 ? (
-                    <tr><td colSpan="6" className="text-center py-12 text-gray-500">No tasks not started yet</td></tr>
+                    <tr><td colSpan="8" className="text-center py-12 text-gray-500">No tasks not started yet</td></tr>
                   ) : (
                     notStartedTasks.map((task, index) => (
                       <tr key={task.id} className="border-t hover:bg-blue-50/40">
                         <td className="px-6 py-4">{index + 1}</td>
                         <td className="px-6 py-4 font-medium">{task.project_id}</td>
                         <td className="px-6 py-4 font-medium">{task.engineer_name}</td>
+                        <td className="px-6 py-4">{task.member_name || "-"}</td>
                         <td className="px-6 py-4">{task.project_type || "-"}</td>
                         <td className="px-6 py-4">₹ {task.test_rate || 0}</td>
                         <td className="px-6 py-4 text-center">
                           <span className="bg-gray-100 text-gray-700 px-3 py-1 rounded-full text-xs font-medium">
                             NOT STARTED
                           </span>
+                        </td>
+                        <td className="px-6 py-4 text-center">
+                          {canMove && task.can_reassign && (
+                            <button onClick={() => setMoving(task)}
+                              className="px-3 py-1.5 bg-blue-600 text-white rounded-lg text-xs hover:bg-blue-700 whitespace-nowrap">
+                              {localStorage.getItem("role") === "superadmin" ? "Change engineer / member" : "Change engineer"}
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))
@@ -152,6 +168,7 @@ function TaskManageList() {
                     <th className="px-6 py-4 text-left">#</th>
                     <th className="px-6 py-4 text-left">Project Title</th>
                     <th className="px-6 py-4 text-left">Engineer</th>
+                    <th className="px-6 py-4 text-left">Tionix Member</th>
                     <th className="px-6 py-4 text-left">Project Type</th>
                     <th className="px-6 py-4 text-left">Rate</th>
                     <th className="px-6 py-4 text-center">Status</th>
@@ -159,13 +176,14 @@ function TaskManageList() {
                 </thead>
                 <tbody>
                   {inProgressTasks.length === 0 ? (
-                    <tr><td colSpan="6" className="text-center py-12 text-gray-500">No tasks in progress</td></tr>
+                    <tr><td colSpan="7" className="text-center py-12 text-gray-500">No tasks in progress</td></tr>
                   ) : (
                     inProgressTasks.map((task, index) => (
                       <tr key={task.id} className="border-t hover:bg-blue-50/40">
                         <td className="px-6 py-4">{index + 1}</td>
                         <td className="px-6 py-4 font-medium">{task.project_id}</td>
                         <td className="px-6 py-4 font-medium">{task.engineer_name}</td>
+                        <td className="px-6 py-4">{task.member_name || "-"}</td>
                         <td className="px-6 py-4">{task.project_type || "-"}</td>
                         <td className="px-6 py-4">₹ {task.test_rate || 0}</td>
                         <td className="px-6 py-4 text-center">
@@ -192,6 +210,7 @@ function TaskManageList() {
                     <th className="px-6 py-4 text-left">#</th>
                     <th className="px-6 py-4 text-left">Project Title</th>
                     <th className="px-6 py-4 text-left">Engineer</th>
+                    <th className="px-6 py-4 text-left">Tionix Member</th>
                     <th className="px-6 py-4 text-left">Project Type</th>
                     <th className="px-6 py-4 text-left">Rate</th>
                     <th className="px-6 py-4 text-center">Status</th>
@@ -199,13 +218,14 @@ function TaskManageList() {
                 </thead>
                 <tbody>
                   {completedTasks.length === 0 ? (
-                    <tr><td colSpan="6" className="text-center py-12 text-gray-500">No completed tasks yet</td></tr>
+                    <tr><td colSpan="7" className="text-center py-12 text-gray-500">No completed tasks yet</td></tr>
                   ) : (
                     completedTasks.map((task, index) => (
                       <tr key={task.id} className="border-t hover:bg-blue-50/40">
                         <td className="px-6 py-4">{index + 1}</td>
                         <td className="px-6 py-4 font-medium">{task.project_id}</td>
                         <td className="px-6 py-4 font-medium">{task.engineer_name}</td>
+                        <td className="px-6 py-4">{task.member_name || "-"}</td>
                         <td className="px-6 py-4">{task.project_type || "-"}</td>
                         <td className="px-6 py-4">₹ {task.test_rate || 0}</td>
                         <td className="px-6 py-4 text-center">
@@ -222,6 +242,14 @@ function TaskManageList() {
           </div>
         )}
       </div>
+
+      {moving && (
+        <ChangeEngineerModal
+          task={moving}
+          onClose={() => setMoving(null)}
+          onDone={() => { setMoving(null); setReload((n) => n + 1); }}
+        />
+      )}
     </div>
   );
 }

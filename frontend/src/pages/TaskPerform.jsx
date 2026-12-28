@@ -1245,6 +1245,20 @@ const PerformTask = () => {
     setActionLoading(false);
   };
 
+  // Take back "I have completed" while the member has not reviewed it yet
+  const handleCancelComplete = async () => {
+    if (!window.confirm("Cancel 'I have completed'? The task comes back to you.")) return;
+    setActionLoading(true);
+    try {
+      const res = await axios.post(`${BASE_URL}/tasks/${taskId}/complete/cancel`, {}, { headers });
+      alert(res.data?.message || "Completion cancelled");
+      await Promise.all([fetchStatus(), fetchLogs(), fetchOverview()]);
+    } catch (err) {
+      alert(err.response?.data?.detail || "Could not cancel");
+    }
+    setActionLoading(false);
+  };
+
   // ================= ACTIONS =================
   const handleAcceptTask = async () => {
     setActionLoading(true);
@@ -1422,6 +1436,16 @@ const PerformTask = () => {
           <div className="bg-purple-50 border border-purple-200 text-purple-800 rounded-2xl p-5">
             <p className="font-semibold">Sent for review. Waiting for your member.</p>
             <p className="text-sm mt-1">Your member will accept the work or send it back with what to do again.</p>
+            <button
+              onClick={handleCancelComplete}
+              disabled={actionLoading}
+              className="mt-3 px-4 py-2 bg-white border border-purple-300 text-purple-700 rounded-xl text-sm font-medium hover:bg-purple-100 disabled:opacity-50"
+            >
+              {actionLoading ? "Please wait..." : "↩ Cancel 'I have completed'"}
+            </button>
+            <p className="text-xs mt-2 text-purple-700">
+              Pressed it by mistake? You can take it back until your member reviews it.
+            </p>
           </div>
         )}
 

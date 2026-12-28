@@ -690,12 +690,36 @@ function TaskAssign() {
   const [clients, setClients] = useState([]);
   const [selectedEngineerId, setSelectedEngineerId] = useState("");
   const [selectedEngineerName, setSelectedEngineerName] = useState("");
+  // Super Admin chooses which Tionix member manages the task
+  const isSuperAdmin = localStorage.getItem("role") === "superadmin";
+  const [members, setMembers] = useState([]);
+  const [selectedMemberId, setSelectedMemberId] = useState("");
+  useEffect(() => {
+    if (!isSuperAdmin) return;
+    axios.get("/api/members", { headers: { Authorization: `Bearer ${localStorage.getItem("token")}` } })
+      .then((r) => setMembers(r.data || []))
+      .catch(() => setMembers([]));
+  }, [isSuperAdmin]);
   const [rate, setRate] = useState("");
   const [returnMode, setReturnMode] = useState("");
   const [returnAddress, setReturnAddress] = useState("");
   const [returnContact, setReturnContact] = useState("");
   const [returnMobile, setReturnMobile] = useState("");
   const [returnEmail, setReturnEmail] = useState("");
+  // Return Details: error text shown under each field
+  const [returnErrors, setReturnErrors] = useState({});
+  const validateReturn = () => {
+    const e = {};
+    if (!returnMode) e.mode = "Please choose the return mode";
+    if (!returnAddress.trim()) e.address = "Address is required";
+    if (!returnContact.trim()) e.contact = "Contact person name is required";
+    const mobile = returnMobile.trim();
+    if (!mobile) e.mobile = "Mobile number is required";
+    else if (!/^\+?[\d\s-]{7,20}$/.test(mobile)) e.mobile = "Enter a valid mobile number";
+    if (returnEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(returnEmail.trim())) e.email = "Enter a valid email";
+    return e;
+  };
+  const clearReturnError = (k) => setReturnErrors((prev) => (prev[k] ? { ...prev, [k]: undefined } : prev));
   const [assignMessage, setAssignMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [permissions, setPermissions] = useState([]);
@@ -1033,7 +1057,9 @@ useEffect(() => {
 
   const handleAssign = async (e) => {
     e.preventDefault();
-    if (!canAssignTask || !selectedEngineerId || !returnMode || selectedSubtasks.length === 0) {
+    const retErr = validateReturn();
+    setReturnErrors(retErr);
+    if (!canAssignTask || !selectedEngineerId || Object.values(retErr).some(Boolean) || selectedSubtasks.length === 0) {
       alert("Please fill all required fields");
       return;
     }
@@ -1049,6 +1075,7 @@ useEffect(() => {
     payload.append("project_id", project?.project_id || "");
     payload.append("engineer_id", parseInt(selectedEngineerId));
     payload.append("engineer_name", selectedEngineerName || "");
+    if (isSuperAdmin && selectedMemberId) payload.append("member_id", parseInt(selectedMemberId));
     payload.append("test_rate", rate ? parseFloat(rate) : 0);
     payload.append("return_mode", returnMode);
     payload.append("return_address", returnAddress || "");
@@ -1086,9 +1113,11 @@ useEffect(() => {
       setReturnContact("");
       setReturnMobile("");
       setReturnEmail("");
+      setReturnErrors({});
       setRate("");
       setSelectedEngineerId("");
       setSelectedEngineerName("");
+      setSelectedMemberId("");
       setAdditionalNotes("");
       setAdditionalAttachments([]);
       setFilePreview([]);
@@ -1291,6 +1320,7 @@ useEffect(() => {
                   const eng = engineers.find(en => String(en.id) === val);
                   if (eng) {
                     setSelectedEngineerName(eng.name);
+                    setSelectedMemberId(eng.manager_id ? String(eng.manager_id) : "");
                     setRate(derivedTestType === "Field Test" ? (eng.ft_test_rate_per_day || 0) : (eng.retest_rate_per_day || 0));
                   }
                 }}
@@ -1318,6 +1348,20 @@ useEffect(() => {
       className="w-full px-4 py-3 bg-gray-100 border border-gray-300 rounded-xl"
     />
   </div>
+              {isSuperAdmin && (
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">{t("Tionix member for this task")}</label>
+                  <select
+                    value={selectedMemberId}
+                    onChange={(e) => setSelectedMemberId(e.target.value)}
+                    className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:border-blue-500"
+                  >
+                    <option value="">{t("Choose member")}</option>
+                    {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                  </select>
+                  <p className="text-xs text-gray-500 mt-1">{t("This member manages the task: approves the device proof, timer and completion.")}</p>
+                </div>
+              )}
             </div>
 
             <div className="bg-white p-6 rounded-2xl shadow space-y-4">
@@ -1325,44 +1369,52 @@ useEffect(() => {
   Return Details <span className="text-red-500">*</span>
 </h3>
 
-<select
-  value={returnMode}
-  onChange={e => setReturnMode(e.target.value)}
-  className="w-full px-4 py-3 border border-gray-300 rounded-xl"
->
-  <option value="">Return Mode </option>
-  <option value="By Hand">By Hand</option>
-  <option value="Courier">Courier</option>
-</select>
-
-<input
-  placeholder="Address"
-  value={returnAddress}
-  onChange={e => setReturnAddress(e.target.value)}
-  className="w-full px-4 py-3 border border-gray-300 rounded-xl"
-/>
-
-<input
-  placeholder="Contact Person Name"
-  value={returnContact}
-  onChange={e => setReturnContact(e.target.value)}
-  className="w-full px-4 py-3 border border-gray-300 rounded-xl"
-/>
-
-<input
-  placeholder="Mobile Number"
-  maxLength={20}
-  value={returnMobile}
-  onChange={e => setReturnMobile(e.target.value)}
-  className="w-full px-4 py-3 border border-gray-300 rounded-xl"
-/>
-
-<input
-  placeholder="Email"
-  value={returnEmail}
-  onChange={e => setReturnEmail(e.target.value)}
-  className="w-full px-4 py-3 border border-gray-300 rounded-xl"
-/>
+{(() => {
+  const box = (k) => `w-full px-4 py-3 border rounded-xl ${returnErrors[k] ? "border-red-500" : "border-gray-300"}`;
+  const Err = ({ k }) => returnErrors[k] ? <p className="text-red-600 text-xs mt-1 font-medium">{t(returnErrors[k])}</p> : null;
+  const Lbl = ({ text, req }) => (
+    <label className="block text-sm font-medium text-gray-600 mb-1">
+      {t(text)} {req && <span className="text-red-500">*</span>}
+    </label>
+  );
+  return (
+    <>
+      <div>
+        <Lbl text="Return Mode" req />
+        <select value={returnMode} onChange={e => { setReturnMode(e.target.value); clearReturnError("mode"); }} className={box("mode")}>
+          <option value="">Return Mode </option>
+          <option value="By Hand">By Hand</option>
+          <option value="Courier">Courier</option>
+        </select>
+        <Err k="mode" />
+      </div>
+      <div>
+        <Lbl text="Address" req />
+        <input placeholder="Address" value={returnAddress}
+          onChange={e => { setReturnAddress(e.target.value); clearReturnError("address"); }} className={box("address")} />
+        <Err k="address" />
+      </div>
+      <div>
+        <Lbl text="Contact Person Name" req />
+        <input placeholder="Contact Person Name" value={returnContact}
+          onChange={e => { setReturnContact(e.target.value); clearReturnError("contact"); }} className={box("contact")} />
+        <Err k="contact" />
+      </div>
+      <div>
+        <Lbl text="Mobile Number" req />
+        <input placeholder="Mobile Number" maxLength={20} value={returnMobile}
+          onChange={e => { setReturnMobile(e.target.value); clearReturnError("mobile"); }} className={box("mobile")} />
+        <Err k="mobile" />
+      </div>
+      <div>
+        <Lbl text="Email" />
+        <input placeholder="Email" value={returnEmail}
+          onChange={e => { setReturnEmail(e.target.value); clearReturnError("email"); }} className={box("email")} />
+        <Err k="email" />
+      </div>
+    </>
+  );
+})()}
             </div>
 
             {/* Subtasks with Category - NEW DESIGN */}
@@ -1435,7 +1487,7 @@ useEffect(() => {
             <div className="md:col-span-2 bg-white p-6 rounded-2xl shadow">
               <h3 className="font-semibold text-gray-700">Time Limit for the Engineer</h3>
               <p className="text-sm text-gray-500 mt-1 mb-4">
-                Optional. The timer starts when you approve the engineer's device-collection proof. You can pause, resume, give more time
+                Optional. The timer counts only during a session: it starts when you press Start in Manage Task and pauses when you press End. You can pause, resume, give more time
                 or set a new end later on the Deadlines &amp; Reviews page.
                 {project.deadline && (
                   <span className="block mt-1 text-gray-700">

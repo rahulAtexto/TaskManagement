@@ -128,6 +128,22 @@ def run(engine):
             if n:
                 print(f" [migration] {n} timer(s) now wait for the device proof")
 
+        # Timers now count only while the member's session is open (Start ... End).
+        # A timer running with no open session is paused, keeping its time left;
+        # the member's next Start resumes it.
+        if engine.dialect.name == "postgresql" and insp.has_table("task_assignments") \
+                and insp.has_table("project_execution"):
+            n = conn.execute(text(
+                "UPDATE task_assignments t SET timer_status = 'paused', "
+                "timer_remaining_s = EXTRACT(EPOCH FROM (t.timeline_end - (now() AT TIME ZONE 'utc')))::int, "
+                "timeline_end = NULL "
+                "WHERE t.timer_status = 'running' AND t.timeline_end IS NOT NULL "
+                "AND NOT EXISTS (SELECT 1 FROM project_execution e "
+                "WHERE e.task_assignment_id = t.id AND e.end_time IS NULL)"
+            )).rowcount
+            if n:
+                print(f" [migration] {n} timer(s) paused until the next session Start")
+
         # Make sure the first organisation exists
         org_id = conn.execute(
             text("SELECT id FROM organizations WHERE name = :n"), {"n": DEFAULT_ORGANIZATION}

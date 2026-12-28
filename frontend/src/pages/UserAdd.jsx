@@ -321,6 +321,8 @@ import { usePopup } from "../utils/PopupContext";
 import { validateUserForm } from "../utils/validation";
 import { useNavigate } from "react-router-dom";
 import PasswordInput from "../components/PasswordInput";
+import { CountrySelect } from "react-country-state-city";
+import "react-country-state-city/dist/react-country-state-city.css";
 
 function UserAdd() {
   const { showPopup } = usePopup();
@@ -328,6 +330,8 @@ function UserAdd() {
   
   const token = localStorage.getItem("token");
 
+  const [country, setCountry] = useState(null);       // {id, name, ...} from CountrySelect
+  const [countryKey, setCountryKey] = useState(0);    // remount to clear it after saving
   const [form, setForm] = useState({
     name: "",
     user_id: "",
@@ -436,6 +440,7 @@ function UserAdd() {
           : null,
         is_active: form.is_active,
         manager_id: form.user_type === "engineer" && form.manager_id ? Number(form.manager_id) : null,
+        country: country?.name || null,
         permissions: form.user_type === "engineer" ? [] : selectedPermissions
       };
 
@@ -451,6 +456,8 @@ function UserAdd() {
         ft_test_rate_per_day: "", retest_rate_per_day: "", is_active: true
       });
       setSelectedPermissions([]);
+      setCountry(null);
+      setCountryKey((k) => k + 1);
       navigate("/user-list");
 
     } catch (err) {
@@ -595,6 +602,16 @@ function UserAdd() {
                 {!isMemberAdding && <option value="member">Tionix Member</option>}
                 <option value="engineer">Engineer</option>
               </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-sm font-medium text-gray-600">Country</label>
+              <CountrySelect
+                key={countryKey}
+                onChange={(c) => setCountry(c && c.name ? c : null)}
+                placeHolder="Select Country"
+                disabled={!canAdd}
+              />
             </div>
 
             {form.user_type === "engineer" && (

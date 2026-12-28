@@ -1009,6 +1009,7 @@ async def assign_task(
     subtask_ids: Optional[str] = Form(None),        # JSON list of subtask ids
     timer_amount: Optional[float] = Form(None),     # member's time limit, e.g. 8 ...
     timer_unit: str = Form("hours"),                # ... hours or days
+    member_id: Optional[int] = Form(None),          # Super Admin: member who manages the task
     db: Session = Depends(get_db),
     current_user = Depends(require_permission("task_assign"))
 ):
@@ -1033,7 +1034,10 @@ async def assign_task(
             raise HTTPException(status_code=400, detail="Invalid or inactive engineer")
 
         if role_of(current_user) == SUPERADMIN:
-            member_id = project_row.member_id or engineer.manager_id
+            if member_id:
+                validate_member(db, member_id)
+            else:
+                member_id = project_row.member_id or engineer.manager_id
         else:
             member_id = current_user.id
 
@@ -1745,6 +1749,25 @@ def update_subtask(
     return subtask
 
 
+@router.delete("/subtasks/{subtask_id}", response_model=dict)
+def delete_subtask(
+    subtask_id: int,
+    db: Session = Depends(get_db),
+    _current: models.User = Depends(require_permission("subtask_delete"))
+):
+    """Soft delete: the subtask is hidden from lists and new assignments, but the
+    row stays so finished work and reports that used it keep their history."""
+    subtask = db.query(models.SubTask).filter(
+        models.SubTask.id == subtask_id,
+        models.SubTask.deleted == False,  # noqa: E712
+    ).first()
+    if not subtask:
+        raise HTTPException(404, "Subtask not found")
+    subtask.deleted = True
+    db.commit()
+    return {"message": "Subtask deleted"}
+
+
 # Optional: Get task subtasks with category
 @router.get("/tasks/{task_id}/subtasks")
 def get_task_subtasks(
@@ -1894,6 +1917,8 @@ def get_assigned_tasks(
     clients = {c.client_id: c.client_name for c in db.query(models.Client).filter(
         models.Client.client_id.in_({p.client_id for p in projects.values()} or {0})).all()}
     subtask_names = {s.id: s.subtask_name for s in db.query(models.SubTask).all()}
+    member_names = {u.id: u.name for u in db.query(models.User).filter(
+        models.User.id.in_({a.member_id for a in assignments if a.member_id} or {0})).all()}
 
     result = []
 
@@ -1941,6 +1966,10 @@ def get_assigned_tasks(
             "project_type": proj.project_type if proj else None,
             "service": proj.service if proj else None,
             "client_name": clients.get(proj.client_id) if proj else None,
+            "member_id": a.member_id,
+            "member_name": member_names.get(a.member_id),
+            "is_started": latest_execution is not None,
+            **_reassign_info(db, a),
             # the subtasks given to this engineer, in order, and whether each is done
             "subtask_list": [
                 {"id": sid, "name": subtask_names.get(sid, f"Subtask {sid}"), "done": sid in prog["done_ids"]}
@@ -2584,6 +2613,9 @@ def start_project(task_id: int, db: Session = Depends(get_db), current_user = De
     )
 
     db.add(execution)
+    # The time limit counts only during a session: Start resumes it
+    if tl.session_started(task):
+        tl.log(db, task, "timer_resume", current_user, "session started")
     db.commit()
     db.refresh(execution)
 
@@ -2770,7 +2802,11 @@ def end_project(task_id: int, db: Session = Depends(get_db), current_user = Depe
     execution.end_time = datetime.now()
 
     # 🔥 CHECK COMPLETION
-    prog = tl.progress(db, db.query(models.TaskAssignment).filter(models.TaskAssignment.id == task_id).first())
+    task_row = db.query(models.TaskAssignment).filter(models.TaskAssignment.id == task_id).first()
+    # The session ended: the time limit pauses until the next Start
+    if tl.session_ended(task_row):
+        tl.log(db, task_row, "timer_pause", current_user, "session ended")
+    prog = tl.progress(db, task_row)
     db.commit()
 
     if prog["is_completed"]:
@@ -2929,6 +2965,7 @@ def get_unassigned_projects(
     """Returns unassigned projects this person may see"""
     access.require_role(current_user, SUPERADMIN, MEMBER)
     all_projects = access.projects_query(db, current_user).all()
+    clients = {c.client_id: c.client_name for c in db.query(models.Client).all()}
 
     unassigned = []
     for p in all_projects:
@@ -2949,6 +2986,7 @@ def get_unassigned_projects(
                 "no_of_days": getattr(p, "no_of_days", None),
                 "deadline": p.deadline,
                 "client_id": getattr(p, "client_id", None),
+                "client_name": clients.get(getattr(p, "client_id", None)),
                 "pickup_type": getattr(p, "pickup_type", None),
                 "contact_person": getattr(p, "contact_person", None),
                 "phone": getattr(p, "phone", None),
@@ -2964,6 +3002,16 @@ def get_unassigned_projects(
 
 
 # ====================== FULL ASSIGNED TASKS (ALL COLUMNS) ======================
+def _reassign_info(db, a):
+    ids = tl.assigned_subtask_ids(db, a.id)
+    done = tl.done_subtask_ids(db, a) & set(ids)
+    finished = a.completion_status in (tl.SUBMITTED, tl.ACCEPTED) or (bool(ids) and len(done) >= len(ids))
+    begun = tl.subtask_begun(db, a.id)
+    # Only a task that has not started (no subtask begun) can go to another engineer
+    return {"subtask_count": len(ids), "done_count": len(done), "subtask_begun": begun,
+            "completion_status": a.completion_status, "can_reassign": not finished and not begun}
+
+
 @router.get("/task-assignments")
 def get_assigned_tasks(
     db: Session = Depends(get_db),
@@ -2974,13 +3022,19 @@ def get_assigned_tasks(
         raise HTTPException(status_code=403, detail="Clients cannot view assigned tasks")
 
     assignments = access.assignments_query(db, current_user).all()
+    clients = {c.client_id: c.client_name for c in db.query(models.Client).all()}
+    project_client = {p.project_id: p.client_id for p in db.query(models.Project.project_id, models.Project.client_id).filter(
+        models.Project.project_id.in_({a.project_id for a in assignments}))} if assignments else {}
 
     result = []
     for a in assignments:
         result.append({
             "id": a.id,
             "project_id": a.project_id,
+            "client_name": clients.get(project_client.get(a.project_id)),
+            "member_id": a.member_id,
             "stage": access.stage_of(a),
+            **_reassign_info(db, a),
             "engineer_id": a.engineer_id,
             "engineer_name": a.engineer_name,
             "test_rate": a.test_rate,
