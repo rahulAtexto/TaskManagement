@@ -1749,6 +1749,25 @@ def update_subtask(
     return subtask
 
 
+@router.delete("/subtasks/{subtask_id}", response_model=dict)
+def delete_subtask(
+    subtask_id: int,
+    db: Session = Depends(get_db),
+    _current: models.User = Depends(require_permission("subtask_delete"))
+):
+    """Soft delete: the subtask is hidden from lists and new assignments, but the
+    row stays so finished work and reports that used it keep their history."""
+    subtask = db.query(models.SubTask).filter(
+        models.SubTask.id == subtask_id,
+        models.SubTask.deleted == False,  # noqa: E712
+    ).first()
+    if not subtask:
+        raise HTTPException(404, "Subtask not found")
+    subtask.deleted = True
+    db.commit()
+    return {"message": "Subtask deleted"}
+
+
 # Optional: Get task subtasks with category
 @router.get("/tasks/{task_id}/subtasks")
 def get_task_subtasks(
