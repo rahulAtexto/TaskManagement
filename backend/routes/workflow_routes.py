@@ -17,7 +17,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import func
@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 
 import access
 import models
+import notifications
 import task_logic as tl
 from watermark import add_watermark
 from access import CLIENT, ENGINEER, MEMBER, SUPERADMIN, role_of
@@ -284,18 +285,21 @@ class EngineerApproval(BaseModel):
 
 
 @router.post("/signups/customer/{client_id}/approve")
-def approve_customer(client_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+def approve_customer(client_id: int, background: BackgroundTasks, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
     access.require_role(current_user, SUPERADMIN)
     c = db.query(models.Client).filter(models.Client.client_id == client_id).first()
     if not c:
         raise HTTPException(404, "Not found")
+    newly_approved = access.status_of(c) != access.ACTIVE
     c.status = access.ACTIVE
     db.commit()
+    if newly_approved:
+        notifications.account_approved(background, c)
     return {"message": "Customer approved"}
 
 
 @router.post("/signups/engineer/{user_pk}/approve")
-def approve_engineer(user_pk: int, body: EngineerApproval, db: Session = Depends(get_db),
+def approve_engineer(user_pk: int, body: EngineerApproval, background: BackgroundTasks, db: Session = Depends(get_db),
                      current_user=Depends(get_current_user)):
     access.require_role(current_user, SUPERADMIN)
     u = db.query(models.User).filter(models.User.id == user_pk, models.User.user_type == ENGINEER).first()
@@ -317,9 +321,12 @@ def approve_engineer(user_pk: int, body: EngineerApproval, db: Session = Depends
         u.rate_currency_symbol = (body.rate_currency_symbol or "").strip()[:10] or None
     elif price:
         u.rate_currency, u.rate_currency_symbol = price.currency, price.currency_symbol
+    newly_approved = access.status_of(u) != access.ACTIVE
     u.status = access.ACTIVE
     u.is_active = True
     db.commit()
+    if newly_approved:
+        notifications.account_approved(background, u)
     return {"message": "Engineer approved"}
 
 
@@ -1057,7 +1064,7 @@ class CompleteBody(BaseModel):
 
 
 @router.post("/tasks/{task_id}/complete")
-def complete_task(task_id: int, body: CompleteBody, db: Session = Depends(get_db),
+def complete_task(task_id: int, body: CompleteBody, background: BackgroundTasks, db: Session = Depends(get_db),
                   current_user=Depends(get_current_user)):
     """The engineer says "I have completed". Every subtask must be done first."""
     access.require_role(current_user, ENGINEER)
@@ -1086,6 +1093,7 @@ def complete_task(task_id: int, body: CompleteBody, db: Session = Depends(get_db
     task.completed_at = datetime.utcnow()
     tl.log(db, task, "completed", current_user, task.completion_note)
     db.commit()
+    notifications.task_submitted(background, db, task)
     return {"message": "Sent to your member for review", "work_status": "submitted"}
 
 
@@ -1131,7 +1139,7 @@ def review_stage_for(task, user):
 
 
 @router.post("/tasks/{task_id}/completion-review")
-def review_completion(task_id: int, body: CompletionReview, db: Session = Depends(get_db),
+def review_completion(task_id: int, body: CompletionReview, background: BackgroundTasks, db: Session = Depends(get_db),
                       current_user=Depends(get_current_user)):
     """Two-level approval: Tionix member first, then Super Admin.
     The task counts as completed only after the Super Admin approves."""
@@ -1202,6 +1210,10 @@ def review_completion(task_id: int, body: CompletionReview, db: Session = Depend
     else:
         raise HTTPException(400, "decision must be approve or reject")
     db.commit()
+    if task.completion_status == tl.REWORK:
+        notifications.task_sent_back(background, db, task)
+    elif task.completion_status == tl.ACCEPTED:
+        notifications.task_approved(background, db, task)
     return {"message": msg, "work_status": tl.work_status(db, task),
             "review": tl.review_state(task)}
 
@@ -1361,7 +1373,7 @@ def _device_done(db, project_id, engineer_id):
 
 
 @router.post("/tasks/{task_id}/reassign")
-def reassign_task(task_id: int, body: TaskReassign, db: Session = Depends(get_db),
+def reassign_task(task_id: int, body: TaskReassign, background: BackgroundTasks, db: Session = Depends(get_db),
                   current_user=Depends(get_current_user)):
     """Give a task that has not started to another engineer and/or (Super
     Admin only) to another Tionix member.
@@ -1441,5 +1453,6 @@ def reassign_task(task_id: int, body: TaskReassign, db: Session = Depends(get_db
                f"{getattr(old_member, 'name', None) or '-'} → {member.name}")
         msg += f" (Tionix member: {member.name})"
     db.commit()
+    notifications.task_assigned(background, db, task)
     return {"message": msg, "id": task.id, "moved": "task"}
 

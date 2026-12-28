@@ -1,7 +1,7 @@
 import uuid
 from pydantic import BaseModel
 
-from fastapi import APIRouter, Depends, HTTPException, status, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.responses import JSONResponse
 from schemas import StartSubtask, EndSubtask
@@ -23,6 +23,7 @@ import json
 import models
 import schemas
 import access
+import notifications
 import task_logic as tl
 from access import role_of, SUPERADMIN, MEMBER, ENGINEER, CLIENT
 from database import SessionLocal
@@ -1023,6 +1024,7 @@ def extend_project_deadline(
 #     }
 @router.post("/assign", status_code=201)
 async def assign_task(
+    background: BackgroundTasks,
     project_id: str = Form(...),
     engineer_id: int = Form(...),
     engineer_name: str = Form(""),
@@ -1187,6 +1189,7 @@ async def assign_task(
                     )
             db.commit()
 
+        notifications.task_assigned(background, db, assignment)
         return {
             "id": assignment.id,
             "stage": assignment.stage,

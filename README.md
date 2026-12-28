@@ -103,6 +103,29 @@ Tasks assigned before this update count as already approved, so they carry on as
 Proof photos, selfies, signatures and ID proofs are saved in the private folder `PrivateFiles/`
 (next to `backend`), never in the public `Documents` folder. Only people allowed to see that task can open them.
 
+## Automatic emails
+
+Emails are sent through the Texto email app when:
+
+| When | Who gets it |
+|---|---|
+| A task is assigned, or moved to another engineer | The engineer |
+| The engineer presses *I have completed* | The task's Tionix member |
+| The work is sent back for correction | The engineer, with the reason |
+| The Super Admin gives the final approval | The engineer and the member |
+| A sign-up is approved | The new customer or engineer |
+
+To turn them on, add these to `backend/.env` and restart the backend (see `backend/.env.example`):
+```
+EMAIL_API_URL=https://<address of the email app>
+EMAIL_API_KEY=<LIVE API key with permission to send>
+EMAIL_FROM=notify@tionixone.com
+```
+While any of the three is missing, no email is sent and everything else works as usual. People without an
+email address are skipped. A failed email is tried 3 times, then written to the backend log.
+
+Tests: `python -m unittest discover tests` in `backend`.
+
 ## English / 中文
 
 Every page has an *English / 中文* switch (login page, top bar, and the bottom of the menu).
