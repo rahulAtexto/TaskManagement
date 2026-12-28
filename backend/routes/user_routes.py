@@ -799,17 +799,38 @@ def get_client_projects(
     # The customer sees "completed" only once Tionix has accepted all the work;
     # work waiting for Tionix's check (or sent back for rework) is in progress.
     by_project = tl.tasks_by_project(db, {p.project_id for p in projects})
+    approved = _approved_work(db, by_project)
     result = []
     for p in projects:
         row = {c.name: getattr(p, c.name) for c in p.__table__.columns}
         st = tl.project_status(db, by_project.get(p.project_id, []))
         status = "in_progress" if st["status"] == "waiting_review" else st["status"]
+        work = approved.get(p.project_id, {"remarks": [], "documents": []})
         row.update({
             "status": status, "is_completed": status == "completed",
             "deadline_was": p.deadline_original if p.deadline_original and p.deadline_original != p.deadline else None,
+            # engineer's remarks and files: shown only after Tionix AND the Super Admin approved
+            "engineer_remarks": work["remarks"],
+            "documents": work["documents"],
         })
         result.append(row)
     return result
+
+
+def _approved_work(db, by_project):
+    """{project_id: {"remarks": [...], "documents": [...]}} from tasks that passed
+    both approvals. Internal review comments are never included."""
+    from routes.workflow_routes import task_documents      # local import: avoids a cycle
+    accepted = [t for tasks in by_project.values() for t in tasks if t.completion_status == tl.ACCEPTED]
+    docs = task_documents(db, [t.id for t in accepted])
+    out = {}
+    for t in accepted:
+        w = out.setdefault(t.project_id, {"remarks": [], "documents": []})
+        if t.completion_note:
+            w["remarks"].append(t.completion_note)
+        for d in docs.get(t.id, []):
+            w["documents"].append({k: d[k] for k in ("id", "name", "type", "size_bytes", "uploaded_at", "url")})
+    return out
 
 
 class DeadlineExtension(BaseModel):
@@ -2591,8 +2612,8 @@ def start_project(task_id: int, db: Session = Depends(get_db), current_user = De
     prog = tl.progress(db, task)
     if prog["is_completed"]:
         raise HTTPException(400, "❌ Project already completed. Cannot restart.")
-    if task.completion_status == tl.SUBMITTED:
-        raise HTTPException(400, "The engineer has sent this task for review. Accept it or send it back first.")
+    if task.completion_status in tl.IN_REVIEW:
+        raise HTTPException(400, "The engineer has sent this task for review. Approve it or send it back first.")
     if prog["all_subtasks_done"]:
         raise HTTPException(400, "All subtasks are done. Waiting for the engineer to press 'I have completed'.")
 
@@ -2683,7 +2704,7 @@ def start_subtask(
 
     # 🔥 1. CHECK IF ALREADY COMPLETED (subtasks sent back for rework can be done again)
     task_row = db.query(models.TaskAssignment).filter(models.TaskAssignment.id == task_id).first()
-    if task_row.completion_status == tl.SUBMITTED:
+    if task_row.completion_status in tl.IN_REVIEW:
         raise HTTPException(400, "This task is waiting for review")
     if subtask.id in tl.done_subtask_ids(db, task_row):
         raise HTTPException(400, "Subtask already completed")
@@ -3005,7 +3026,7 @@ def get_unassigned_projects(
 def _reassign_info(db, a):
     ids = tl.assigned_subtask_ids(db, a.id)
     done = tl.done_subtask_ids(db, a) & set(ids)
-    finished = a.completion_status in (tl.SUBMITTED, tl.ACCEPTED) or (bool(ids) and len(done) >= len(ids))
+    finished = a.completion_status in tl.IN_REVIEW + (tl.ACCEPTED,) or (bool(ids) and len(done) >= len(ids))
     begun = tl.subtask_begun(db, a.id)
     # Only a task that has not started (no subtask begun) can go to another engineer
     return {"subtask_count": len(ids), "done_count": len(done), "subtask_begun": begun,
@@ -3382,7 +3403,11 @@ def get_client_project_report(
                     "remarks": getattr(se, "remarks", None),
                 })
 
+        work = _approved_work(db, {project.project_id: tasks}).get(
+            project.project_id, {"remarks": [], "documents": []})
         return {
+            "engineer_remarks": work["remarks"],     # only after the final approval
+            "documents": work["documents"],
             "project_id": project.project_id,
             "project_name": project.project_id,   # the project title
             "project_type": getattr(project, "project_type", None),

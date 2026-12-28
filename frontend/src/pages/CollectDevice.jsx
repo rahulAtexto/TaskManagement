@@ -116,8 +116,15 @@ export default function CollectDevice() {
   const navigate = useNavigate();
 
   const [info, setInfo] = useState(null);
-  const [f, setF] = useState({ model_number: "", imei: "", signer_name: "" });
-  const [photos, setPhotos] = useState({ device_photo: null, selfie: null });
+  // several devices in one proof: model number, IMEI and photo each.
+  // The selfie, signature and location below are shared by all devices.
+  const newDevice = () => ({ key: Math.random().toString(36).slice(2), model_number: "", imei: "", photo: null });
+  const [devices, setDevices] = useState(() => [newDevice()]);
+  const setDev = (key, k, v) => setDevices((list) => list.map((d) => (d.key === key ? { ...d, [k]: v } : d)));
+  const addDevice = () => setDevices((list) => (list.length >= 20 ? list : [...list, newDevice()]));
+  const removeDevice = (key) => setDevices((list) => (list.length > 1 ? list.filter((d) => d.key !== key) : list));
+  const [f, setF] = useState({ signer_name: "" });
+  const [photos, setPhotos] = useState({ selfie: null });
   const [signature, setSignature] = useState(null);
   const [pos, setPos] = useState(null);
   const [posError, setPosError] = useState("");
@@ -148,20 +155,32 @@ export default function CollectDevice() {
   const submit = async (e) => {
     e.preventDefault();
     setError("");
-    if (!/^\d{14,17}$/.test(f.imei.replace(/\s/g, ""))) return setError(t("IMEI must be 14–17 digits"));
-    if (!photos.device_photo || !photos.selfie) return setError(t("Please take the device photo and your selfie"));
+    const seen = new Set();
+    for (let i = 0; i < devices.length; i++) {
+      const d = devices[i];
+      const label = devices.length > 1 ? `${t("Device")} ${i + 1}: ` : "";
+      const imei = d.imei.replace(/\s/g, "");
+      if (!d.model_number.trim()) return setError(label + t("Model number is required"));
+      if (!/^\d{14,17}$/.test(imei)) return setError(label + t("IMEI must be 14–17 digits"));
+      if (seen.has(imei)) return setError(label + t("the same IMEI is entered twice"));
+      seen.add(imei);
+      if (!d.photo) return setError(label + t("Please take the device photo"));
+    }
+    if (!photos.selfie) return setError(t("Please take the device photo and your selfie"));
     if (!signature) return setError(t("Please ask the person handing over the device to sign"));
     if (!pos) return setError(t("Location is required. Please allow location access."));
 
     const fd = new FormData();
     fd.append("kind", kind);
-    fd.append("model_number", f.model_number.trim());
-    fd.append("imei", f.imei.replace(/\s/g, ""));
+    devices.forEach((d) => {
+      fd.append("model_number", d.model_number.trim());
+      fd.append("imei", d.imei.replace(/\s/g, ""));
+      fd.append("device_photo", d.photo);
+    });
     fd.append("signer_name", f.signer_name.trim());
     fd.append("latitude", pos.latitude);
     fd.append("longitude", pos.longitude);
     if (pos.accuracy_m != null) fd.append("accuracy_m", pos.accuracy_m);
-    fd.append("device_photo", photos.device_photo);
     fd.append("selfie", photos.selfie);
     fd.append("signature", signature, "signature.png");
 
@@ -217,24 +236,54 @@ export default function CollectDevice() {
         <form onSubmit={submit} className="bg-white rounded-2xl border border-gray-200 p-5 shadow-sm space-y-4">
           {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-4 py-2">{error}</div>}
 
-          <div className="grid sm:grid-cols-2 gap-3">
-            <label className="block">
-              <span className="block text-xs font-medium text-gray-600 mb-1">{t("Model number")}</span>
-              <input className={input} value={f.model_number} onChange={(e) => setF({ ...f, model_number: e.target.value })} required />
-            </label>
-            <label className="block">
-              <span className="block text-xs font-medium text-gray-600 mb-1">{t("IMEI")}</span>
-              <input className={input} inputMode="numeric" value={f.imei} onChange={(e) => setF({ ...f, imei: e.target.value })} required />
-              <span className="block text-[11px] text-gray-400 mt-1">{t("Dial *#06# on the phone to see it")}</span>
-            </label>
+          {/* devices: one card per device */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-semibold text-gray-800">
+                {t("Devices")} <span className="text-gray-400 font-normal">({devices.length})</span>
+              </p>
+              <button type="button" onClick={addDevice} disabled={devices.length >= 20}
+                className="px-3 py-1.5 rounded-lg border border-blue-300 text-blue-700 text-xs font-semibold hover:bg-blue-50 disabled:opacity-40">
+                + {t("Add another device")}
+              </button>
+            </div>
+            {devices.map((d, i) => (
+              <div key={d.key} className="border border-gray-200 rounded-xl p-3 space-y-3 bg-gray-50/40">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-gray-600">{t("Device")} {i + 1}</span>
+                  {devices.length > 1 && (
+                    <button type="button" onClick={() => removeDevice(d.key)} className="text-xs text-red-600 hover:underline">
+                      {t("Remove")}
+                    </button>
+                  )}
+                </div>
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div className="space-y-3">
+                    <label className="block">
+                      <span className="block text-xs font-medium text-gray-600 mb-1">{t("Model number")} <span className="text-red-500">*</span></span>
+                      <input className={input} value={d.model_number} onChange={(e) => setDev(d.key, "model_number", e.target.value)} required />
+                    </label>
+                    <label className="block">
+                      <span className="block text-xs font-medium text-gray-600 mb-1">{t("IMEI")} <span className="text-red-500">*</span></span>
+                      <input className={input} inputMode="numeric" value={d.imei} onChange={(e) => setDev(d.key, "imei", e.target.value)} required />
+                      <span className="block text-[11px] text-gray-400 mt-1">{t("Dial *#06# on the phone to see it")}</span>
+                    </label>
+                  </div>
+                  <PhotoInput label={t("Device photo")} capture="environment" file={d.photo}
+                    onChange={(v) => setDev(d.key, "photo", v)} />
+                </div>
+              </div>
+            ))}
           </div>
 
-          <div className="grid sm:grid-cols-2 gap-3">
-            <PhotoInput label={t("Device photo")} capture="environment" file={photos.device_photo}
-              onChange={(v) => setPhotos((p) => ({ ...p, device_photo: v }))} />
-            {/* live front camera only: no picture from the gallery */}
-            <LiveSelfie label={t("Your selfie")} file={photos.selfie}
-              onChange={(v) => setPhotos((p) => ({ ...p, selfie: v }))} />
+          <div className="border-t pt-4">
+            <p className="text-sm font-semibold text-gray-800 mb-1">{t("For all devices")}</p>
+            <p className="text-xs text-gray-500 mb-3">{t("One selfie, one signature and one location for the whole hand-over.")}</p>
+            <div className="grid sm:grid-cols-2 gap-3">
+              {/* live front camera only: no picture from the gallery */}
+              <LiveSelfie label={t("Your selfie")} file={photos.selfie}
+                onChange={(v) => setPhotos((p) => ({ ...p, selfie: v }))} />
+            </div>
           </div>
 
           <label className="block">

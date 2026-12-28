@@ -54,6 +54,14 @@ NEW_COLUMNS = {
         "reviewed_at": "TIMESTAMP",
         "rework_since": "TIMESTAMP",
         "rework_subtask_ids": "VARCHAR(500)",
+        "member_review": "VARCHAR(20)",
+        "member_reviewed_by": "INTEGER",
+        "member_reviewed_at": "TIMESTAMP",
+        "member_review_note": "TEXT",
+        "admin_review": "VARCHAR(20)",
+        "admin_reviewed_by": "INTEGER",
+        "admin_reviewed_at": "TIMESTAMP",
+        "admin_review_note": "TEXT",
     },
 }
 

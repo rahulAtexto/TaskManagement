@@ -285,6 +285,16 @@ class TaskAssignment(Base):
     reviewed_at = Column(DateTime, nullable=True)
     rework_since = Column(DateTime, nullable=True)         # local time the rework started
     rework_subtask_ids = Column(String(500), nullable=True)  # comma separated subtask ids to redo
+    # Two-level approval of the engineer's "I have completed":
+    # stage 1 Tionix member, stage 2 Super Admin. Completed only after both.
+    member_review = Column(String(20), nullable=True)      # pending | approved | rejected
+    member_reviewed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    member_reviewed_at = Column(DateTime, nullable=True)
+    member_review_note = Column(Text, nullable=True)
+    admin_review = Column(String(20), nullable=True)       # pending | approved | rejected
+    admin_reviewed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    admin_reviewed_at = Column(DateTime, nullable=True)
+    admin_review_note = Column(Text, nullable=True)
     # No test_type, created_at, updated_at here
     subtasks = relationship(
         "SubTask",
@@ -412,6 +422,36 @@ class DeviceProof(Base):
     review_note = Column(Text, nullable=True)
     reviewed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     reviewed_at = Column(DateTime, nullable=True)
+
+
+class DeviceProofItem(Base):
+    """One device in a proof. A proof can hold several devices; the selfie,
+    signature and location of the proof are shared by all of them.
+    (The first device is also kept in device_proofs for older pages.)"""
+    __tablename__ = "device_proof_items"
+
+    id = Column(Integer, primary_key=True, index=True)
+    proof_id = Column(Integer, ForeignKey("device_proofs.id", ondelete="CASCADE"), nullable=False, index=True)
+    position = Column(Integer, default=0)
+    model_number = Column(String(100))
+    imei = Column(String(40))
+    device_photo = Column(String(255))                        # file name in the private Proofs folder
+
+
+class TaskDocument(Base):
+    """A file the engineer uploads with his work (report, photos, sheets).
+    Staff who can see the task can open it; the customer only after the
+    task is approved by the Tionix member and then the Super Admin."""
+    __tablename__ = "task_documents"
+
+    id = Column(Integer, primary_key=True, index=True)
+    assignment_id = Column(Integer, ForeignKey("task_assignments.id"), nullable=False, index=True)
+    engineer_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    file_name = Column(String(255), nullable=False)          # stored name in PrivateFiles/TaskDocs
+    original_name = Column(String(255), nullable=False)
+    content_type = Column(String(120))
+    size_bytes = Column(Integer)
+    uploaded_at = Column(DateTime, default=datetime.utcnow)
 
 
 # ====================== LOCATION LOG ======================

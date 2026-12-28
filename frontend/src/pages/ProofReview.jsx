@@ -82,19 +82,38 @@ export default function ProofReview() {
             <LocationMap latitude={p.latitude} longitude={p.longitude} accuracy={p.accuracy_m} />
           )}
 
-          <div className="grid sm:grid-cols-3 gap-3">
-            {[["device_photo", "Device photo"], ["selfie", "Engineer selfie"], ["signature", "Signature"]].map(([k, label]) => (
-              <div key={k}>
-                <p className="text-xs text-gray-500 mb-1">{t(label)}</p>
-                <AuthImage src={p.files[k]} alt={t(label)} className={`w-full h-40 rounded-lg ${k === "signature" ? "object-contain bg-white border" : ""}`} />
-              </div>
-            ))}
+          {/* every device in this proof */}
+          <div>
+            <p className="text-sm font-semibold text-gray-800 mb-2">
+              {t("Devices")} <span className="font-normal text-gray-400">({(p.devices || []).length})</span>
+            </p>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {(p.devices || []).map((d, i) => (
+                <div key={d.id || i} className="border border-gray-200 rounded-xl p-2 bg-gray-50/50">
+                  <p className="text-xs font-semibold text-gray-600 mb-1">{t("Device")} {i + 1}</p>
+                  <AuthImage src={d.photo} alt={`${t("Device photo")} ${i + 1}`} className="w-full h-40 rounded-lg" />
+                  <div className="mt-2 text-sm space-y-0.5">
+                    <div><span className="text-gray-500">{t("Model number")}:</span> <b>{d.model_number}</b></div>
+                    <div><span className="text-gray-500">{t("IMEI")}:</span> <b>{d.imei}</b></div>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
 
-          <div className="grid sm:grid-cols-3 gap-3 text-sm">
-            <div><span className="text-gray-500">{t("Model number")}:</span> <b>{p.model_number}</b></div>
-            <div><span className="text-gray-500">{t("IMEI")}:</span> <b>{p.imei}</b></div>
-            <div><span className="text-gray-500">{t("Signed by")}:</span> <b>{p.signer_name}</b></div>
+          <div>
+            <p className="text-sm font-semibold text-gray-800 mb-2">{t("For all devices")}</p>
+            <div className="grid sm:grid-cols-3 gap-3">
+              {[["selfie", "Engineer selfie"], ["signature", "Signature"]].map(([k, label]) => (
+                <div key={k}>
+                  <p className="text-xs text-gray-500 mb-1">{t(label)}</p>
+                  <AuthImage src={p.files[k]} alt={t(label)} className={`w-full h-40 rounded-lg ${k === "signature" ? "object-contain bg-white border" : ""}`} />
+                </div>
+              ))}
+              <div className="text-sm self-end">
+                <span className="text-gray-500">{t("Signed by")}:</span> <b>{p.signer_name}</b>
+              </div>
+            </div>
           </div>
 
           <div className="border-t pt-4 grid md:grid-cols-[1fr_auto] gap-3 items-end">

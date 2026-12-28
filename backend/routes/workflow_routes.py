@@ -15,7 +15,7 @@ import os
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
@@ -45,6 +45,8 @@ PROOF_DIR = os.path.join(os.path.dirname(BASE_DIR), "PrivateFiles", "Proofs")
 SIGNUP_DIR = os.path.join(os.path.dirname(BASE_DIR), "PrivateFiles", "Signups")
 os.makedirs(PROOF_DIR, exist_ok=True)
 os.makedirs(SIGNUP_DIR, exist_ok=True)
+TASKDOC_DIR = os.path.join(os.path.dirname(BASE_DIR), "PrivateFiles", "TaskDocs")
+os.makedirs(TASKDOC_DIR, exist_ok=True)
 
 IMAGE_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/heic": ".heic"}
 DOC_TYPES = {**IMAGE_TYPES, "application/pdf": ".pdf"}
@@ -519,8 +521,31 @@ def assign_project_member(project_pk: int, body: MemberAssign, db: Session = Dep
 
 
 # ───────────────────────── device proof ─────────────────────────
-def _proof_out(p: models.DeviceProof, names: dict):
+def _proof_devices(db, proofs):
+    """{proof id: [devices]}. Older proofs have one device in device_proofs itself."""
+    ids = [p.id for p in proofs]
+    items = {}
+    if ids:
+        for it in db.query(models.DeviceProofItem).filter(
+                models.DeviceProofItem.proof_id.in_(ids)).order_by(
+                models.DeviceProofItem.proof_id, models.DeviceProofItem.position, models.DeviceProofItem.id):
+            items.setdefault(it.proof_id, []).append({
+                "id": it.id, "model_number": it.model_number, "imei": it.imei,
+                "photo": f"/api/proofs/{it.proof_id}/device/{it.id}",
+            })
+    out = {}
+    for p in proofs:
+        out[p.id] = items.get(p.id) or [{
+            "id": None, "model_number": p.model_number, "imei": p.imei,
+            "photo": f"/api/proofs/{p.id}/file/device_photo",
+        }]
+    return out
+
+
+def _proof_out(p: models.DeviceProof, names: dict, devices=None):
     return {
+        "devices": devices or [{"id": None, "model_number": p.model_number, "imei": p.imei,
+                                "photo": f"/api/proofs/{p.id}/file/device_photo"}],
         "id": p.id, "assignment_id": p.assignment_id, "kind": p.kind,
         "engineer_id": p.engineer_id, "engineer_name": names.get(p.engineer_id),
         "model_number": p.model_number, "imei": p.imei, "signer_name": p.signer_name,
@@ -534,14 +559,14 @@ def _proof_out(p: models.DeviceProof, names: dict):
 @router.post("/tasks/{task_id}/proof", status_code=201)
 def submit_proof(
     task_id: int,
-    model_number: str = Form(...),
-    imei: str = Form(...),
+    model_number: List[str] = Form(...),      # one per device (several devices allowed)
+    imei: List[str] = Form(...),
     signer_name: str = Form(...),
     kind: str = Form("collection"),
     latitude: Optional[float] = Form(None),
     longitude: Optional[float] = Form(None),
     accuracy_m: Optional[float] = Form(None),
-    device_photo: UploadFile = File(...),
+    device_photo: List[UploadFile] = File(...),
     selfie: UploadFile = File(...),
     signature: UploadFile = File(...),
     db: Session = Depends(get_db),
@@ -552,25 +577,43 @@ def submit_proof(
         raise HTTPException(400, "kind must be collection or return")
     if kind == "collection" and access.stage_of(task) not in ("collection", "proof_rejected"):
         raise HTTPException(400, "Collection proof was already submitted for this task")
-    imei = re.sub(r"\s", "", imei)
-    if not re.fullmatch(r"\d{14,17}", imei):
-        raise HTTPException(400, "IMEI must be 14–17 digits")
-    if not model_number.strip() or not signer_name.strip():
-        raise HTTPException(400, "Model number and the name of the person handing over are required")
+    # Several devices: model number, IMEI and photo for each; selfie, signature
+    # and location are shared by all of them.
+    photos = [f for f in (device_photo or []) if f and f.filename]
+    if not (len(model_number) == len(imei) == len(photos)) or not photos:
+        raise HTTPException(400, "Each device needs a model number, an IMEI and a photo")
+    if len(photos) > 20:
+        raise HTTPException(400, "Up to 20 devices in one proof")
+    imeis = []
+    for i, (m, im) in enumerate(zip(model_number, imei), start=1):
+        im = re.sub(r"\s", "", im or "")
+        label = f"Device {i}: " if len(photos) > 1 else ""
+        if not (m or "").strip():
+            raise HTTPException(400, f"{label}model number is required")
+        if not re.fullmatch(r"\d{14,17}", im):
+            raise HTTPException(400, f"{label}IMEI must be 14–17 digits")
+        if im in imeis:
+            raise HTTPException(400, f"{label}the same IMEI is entered twice")
+        imeis.append(im)
+    if not signer_name.strip():
+        raise HTTPException(400, "The name of the person handing over is required")
     latitude, longitude = _lat_lng(latitude, longitude)
     if latitude is None:
         raise HTTPException(400, "Location is required. Please allow location access.")
 
-    device_file = _save_upload(device_photo, PROOF_DIR, IMAGE_TYPES, "Device photo")
-    add_watermark(os.path.join(PROOF_DIR, device_file))     # Tionix logo on the device photo only
+    device_files = []
+    for i, f in enumerate(photos, start=1):
+        name = _save_upload(f, PROOF_DIR, IMAGE_TYPES, f"Device {i} photo" if len(photos) > 1 else "Device photo")
+        add_watermark(os.path.join(PROOF_DIR, name))      # Tionix logo on device photos only
+        device_files.append(name)
     proof = models.DeviceProof(
         assignment_id=task.id,
         engineer_id=current_user.id,
         kind=kind,
-        model_number=model_number.strip()[:100],
-        imei=imei,
+        model_number=model_number[0].strip()[:100],       # first device also here, for older pages
+        imei=imeis[0],
         signer_name=signer_name.strip()[:150],
-        device_photo=device_file,
+        device_photo=device_files[0],
         selfie=_save_upload(selfie, PROOF_DIR, IMAGE_TYPES, "Selfie"),
         signature=_save_upload(signature, PROOF_DIR, IMAGE_TYPES, "Signature"),
         latitude=latitude, longitude=longitude, accuracy_m=accuracy_m,
@@ -578,6 +621,10 @@ def submit_proof(
         status="submitted",
     )
     db.add(proof)
+    db.flush()
+    for i, (m, im, fname) in enumerate(zip(model_number, imeis, device_files)):
+        db.add(models.DeviceProofItem(proof_id=proof.id, position=i, model_number=m.strip()[:100],
+                                      imei=im, device_photo=fname))
     db.add(models.LocationPing(
         assignment_id=task.id, engineer_id=current_user.id,
         event="collection" if kind == "collection" else "return",
@@ -598,11 +645,12 @@ def list_proofs(task_id: int, db: Session = Depends(get_db), current_user=Depend
     ).order_by(models.DeviceProof.id.desc()).all()
     ids = {p.engineer_id for p in proofs} | {p.reviewed_by for p in proofs if p.reviewed_by}
     names = {u.id: u.name for u in db.query(models.User).filter(models.User.id.in_(ids)).all()} if ids else {}
+    devs = _proof_devices(db, proofs)
     return {
         "stage": access.stage_of(task),
         "timeline_start": task.timeline_start,
         "timeline_end": task.timeline_end,
-        "proofs": [_proof_out(p, names) for p in proofs],
+        "proofs": [_proof_out(p, names, devs.get(p.id)) for p in proofs],
     }
 
 
@@ -618,9 +666,10 @@ def pending_proofs(db: Session = Depends(get_db), current_user=Depends(get_curre
     tasks = {t.id: t for t in db.query(models.TaskAssignment).filter(
         models.TaskAssignment.id.in_([p.assignment_id for p in proofs] or [0])).all()}
     names = {u.id: u.name for u in db.query(models.User).all()}
+    devs = _proof_devices(db, proofs)
     out = []
     for p in proofs:
-        row = _proof_out(p, names)
+        row = _proof_out(p, names, devs.get(p.id))
         row["project_id"] = tasks[p.assignment_id].project_id if p.assignment_id in tasks else None
         out.append(row)
     return out
@@ -680,6 +729,21 @@ def proof_file(proof_id: int, which: str, db: Session = Depends(get_db), current
     name = getattr(proof, which)
     path = os.path.join(PROOF_DIR, os.path.basename(name or ""))
     if not name or not os.path.isfile(path):
+        raise HTTPException(404, "Not found")
+    return FileResponse(path, headers={"Cache-Control": "private, no-store"})
+
+
+@router.get("/proofs/{proof_id}/device/{item_id}")
+def proof_device_photo(proof_id: int, item_id: int, db: Session = Depends(get_db),
+                       current_user=Depends(get_current_user)):
+    item = db.query(models.DeviceProofItem).filter(
+        models.DeviceProofItem.id == item_id, models.DeviceProofItem.proof_id == proof_id).first()
+    proof = db.query(models.DeviceProof).filter(models.DeviceProof.id == proof_id).first()
+    if not item or not proof:
+        raise HTTPException(404, "Not found")
+    access.get_assignment(db, current_user, proof.assignment_id)
+    path = os.path.join(PROOF_DIR, os.path.basename(item.device_photo or ""))
+    if not item.device_photo or not os.path.isfile(path):
         raise HTTPException(404, "Not found")
     return FileResponse(path, headers={"Cache-Control": "private, no-store"})
 
@@ -748,7 +812,11 @@ def _names(db, ids):
 
 def _task_summary(db, task, names=None):
     prog = tl.progress(db, task)
-    names = names if names is not None else _names(db, [task.engineer_id, task.member_id])
+    names = dict(names) if names is not None else {}
+    missing = [i for i in (task.engineer_id, task.member_id, task.member_reviewed_by, task.admin_reviewed_by)
+               if i and i not in names]
+    if missing:
+        names.update(_names(db, missing))
     project = db.query(models.Project).filter(models.Project.project_id == task.project_id).first()
     subtasks = []
     if prog["ids"]:
@@ -774,6 +842,14 @@ def _task_summary(db, task, names=None):
         "completion_note": task.completion_note,
         "completed_at": tl._iso(task.completed_at),
         "review_note": task.review_note,
+        "review": tl.review_state(task, prog["is_completed"]),
+        "member_review_note": task.member_review_note,
+        "member_reviewed_at": tl._iso(task.member_reviewed_at),
+        "member_reviewed_by": names.get(task.member_reviewed_by),
+        "admin_review_note": task.admin_review_note,
+        "admin_reviewed_at": tl._iso(task.admin_reviewed_at),
+        "admin_reviewed_by": names.get(task.admin_reviewed_by),
+        "engineer_documents": task_documents(db, [task.id]).get(task.id, []),
         "total_subtasks": prog["total_subtasks"],
         "completed_subtasks": prog["completed_subtasks"],
         "all_subtasks_done": prog["all_subtasks_done"],
@@ -786,8 +862,14 @@ def task_board(db: Session = Depends(get_db), current_user=Depends(get_current_u
     """Deadlines & reviews page: every task the member (or Super Admin) can see."""
     access.require_role(current_user, SUPERADMIN, MEMBER)
     tasks = access.assignments_query(db, current_user).order_by(models.TaskAssignment.id.desc()).all()
-    names = _names(db, [t.engineer_id for t in tasks] + [t.member_id for t in tasks])
-    return [_task_summary(db, t, names) for t in tasks]
+    names = _names(db, [t.engineer_id for t in tasks] + [t.member_id for t in tasks]
+                   + [t.member_reviewed_by for t in tasks] + [t.admin_reviewed_by for t in tasks])
+    out = []
+    for t in tasks:
+        row = _task_summary(db, t, names)
+        row["my_review"] = review_stage_for(t, current_user)   # "member" | "admin" | None
+        out.append(row)
+    return out
 
 
 @router.get("/tasks/{task_id}/overview")
@@ -796,6 +878,7 @@ def task_overview(task_id: int, db: Session = Depends(get_db), current_user=Depe
     access.require_role(current_user, SUPERADMIN, MEMBER, ENGINEER)
     task = access.get_assignment(db, current_user, task_id)
     out = _task_summary(db, task)
+    out["my_review"] = review_stage_for(task, current_user)
     events = db.query(models.TaskEvent).filter(
         models.TaskEvent.assignment_id == task.id).order_by(models.TaskEvent.id.desc()).limit(50).all()
     names = _names(db, [e.by_user_id for e in events])
@@ -901,7 +984,7 @@ def complete_task(task_id: int, body: CompleteBody, db: Session = Depends(get_db
     """The engineer says "I have completed". Every subtask must be done first."""
     access.require_role(current_user, ENGINEER)
     task = access.get_assignment(db, current_user, task_id)
-    if task.completion_status == tl.SUBMITTED:
+    if task.completion_status in tl.IN_REVIEW:
         raise HTTPException(400, "Already sent for review")
     prog = tl.progress(db, task)
     if prog["is_completed"]:
@@ -920,6 +1003,7 @@ def complete_task(task_id: int, body: CompleteBody, db: Session = Depends(get_db
     tl.session_ended(task)      # the session is over, so the time limit pauses
 
     task.completion_status = tl.SUBMITTED
+    task.member_review = "pending"          # stage 1: the Tionix member checks first
     task.completion_note = (body.note or "").strip()[:2000] or None
     task.completed_at = datetime.utcnow()
     tl.log(db, task, "completed", current_user, task.completion_note)
@@ -937,6 +1021,10 @@ def cancel_completion(task_id: int, db: Session = Depends(get_db),
     if task.completion_status != tl.SUBMITTED:
         raise HTTPException(400, "This task is not waiting for review, so there is nothing to cancel")
     task.completion_status = tl.REWORK if task.rework_since else None
+    if task.completion_status is None:
+        task.member_review = None
+    else:   # back to the rejection it came from
+        task.member_review = "approved" if task.admin_review == "rejected" else "rejected"
     task.completed_at = None
     tl.log(db, task, "completion_cancelled", current_user)
     db.commit()
@@ -945,49 +1033,223 @@ def cancel_completion(task_id: int, db: Session = Depends(get_db),
 
 
 class CompletionReview(BaseModel):
-    decision: str                        # accept | rework
+    decision: str                        # approve | reject  (old names: accept | rework)
     note: Optional[str] = None
-    subtask_ids: Optional[list] = None   # for rework: the subtasks to do again
+    subtask_ids: Optional[list] = None   # for reject: subtasks to do again (optional)
+
+
+def review_stage_for(task, user):
+    """Which approval stage this user may decide now: "member", "admin" or None.
+
+    Stage 1 (Tionix member): the task's member. The Super Admin decides stage 1
+    only when the task has no member, so the two stages are always two people.
+    Stage 2 (Super Admin): only after the Tionix member approved."""
+    role = role_of(user)
+    if task.completion_status == tl.SUBMITTED:
+        if role == MEMBER and task.member_id == user.id:
+            return "member"
+        if role == SUPERADMIN and not task.member_id:
+            return "member"
+    if task.completion_status == tl.MEMBER_APPROVED and role == SUPERADMIN:
+        return "admin"
+    return None
 
 
 @router.post("/tasks/{task_id}/completion-review")
 def review_completion(task_id: int, body: CompletionReview, db: Session = Depends(get_db),
                       current_user=Depends(get_current_user)):
+    """Two-level approval: Tionix member first, then Super Admin.
+    The task counts as completed only after the Super Admin approves."""
     access.require_role(current_user, SUPERADMIN, MEMBER)
     task = access.get_assignment(db, current_user, task_id)
-    if task.completion_status != tl.SUBMITTED:
-        raise HTTPException(400, "The engineer has not marked this task completed")
-    note = (body.note or "").strip()[:2000] or None
+    db.refresh(task, with_for_update=True)      # one decision at a time: no double counting
+    if task.completion_status not in tl.IN_REVIEW:
+        raise HTTPException(400, "This task is not waiting for review")
+    stage = review_stage_for(task, current_user)
+    if stage is None:
+        if task.completion_status == tl.SUBMITTED:
+            raise HTTPException(400, "The Tionix member must approve this task first")
+        raise HTTPException(403, "Only the Super Admin can give the final approval")
 
-    if body.decision == "accept":
-        task.completion_status = tl.ACCEPTED
-        task.review_note = note
-        tl.freeze_timer(task, "done") if task.timer_status else None
-        tl.log(db, task, "accepted", current_user, note)
-        msg = "Task accepted"
-    elif body.decision == "rework":
+    decision = {"accept": "approve", "rework": "reject"}.get(body.decision, body.decision)
+    note = (body.note or "").strip()[:2000] or None
+    now = datetime.utcnow()
+
+    if decision == "approve":
+        if stage == "member":
+            task.completion_status = tl.MEMBER_APPROVED
+            task.member_review, task.member_reviewed_by, task.member_reviewed_at = "approved", current_user.id, now
+            task.member_review_note = note
+            task.admin_review = "pending"
+            tl.log(db, task, "member_approved", current_user, note)
+            msg = "Approved. Sent to the Super Admin for the final approval."
+        else:
+            task.completion_status = tl.ACCEPTED
+            task.admin_review, task.admin_reviewed_by, task.admin_reviewed_at = "approved", current_user.id, now
+            task.admin_review_note = note
+            task.reviewed_at = now
+            tl.freeze_timer(task, "done") if task.timer_status else None
+            tl.log(db, task, "accepted", current_user, note)      # the moment it counts as completed
+            msg = "Approved. The task is completed."
+    elif decision == "reject":
         if not note:
-            raise HTTPException(400, "Please say what must be done again")
+            raise HTTPException(400, "Please say what must be corrected")
         assigned = set(tl.assigned_subtask_ids(db, task.id))
         try:
-            chosen = {int(x) for x in (body.subtask_ids or [])}
+            chosen = {int(x) for x in (body.subtask_ids or [])} & assigned
         except (TypeError, ValueError):
             raise HTTPException(400, "Invalid subtask list")
-        chosen &= assigned
-        if not chosen:
-            raise HTTPException(400, "Please pick at least one subtask to do again")
         task.completion_status = tl.REWORK
-        task.review_note = note
+        task.review_note = note                     # the engineer sees this
+        task.reviewed_at = now
         task.rework_since = datetime.now()          # same clock as subtask times
         task.rework_subtask_ids = ",".join(str(i) for i in sorted(chosen))
-        names = {s.id: s.subtask_name for s in db.query(models.SubTask).filter(models.SubTask.id.in_(chosen)).all()}
-        tl.log(db, task, "rework", current_user,
-               note + " — " + ", ".join(names.get(i, str(i)) for i in sorted(chosen)))
-        msg = "Sent back for rework"
+        if stage == "member":
+            task.member_review, task.member_reviewed_by, task.member_reviewed_at = "rejected", current_user.id, now
+            task.member_review_note = note
+            task.admin_review = None
+            action = "member_rejected"
+        else:
+            task.admin_review, task.admin_reviewed_by, task.admin_reviewed_at = "rejected", current_user.id, now
+            task.admin_review_note = note
+            action = "admin_rejected"
+        detail = note
+        if chosen:
+            names = {x.id: x.subtask_name for x in db.query(models.SubTask).filter(models.SubTask.id.in_(chosen))}
+            detail += " — " + ", ".join(names.get(i, str(i)) for i in sorted(chosen))
+        tl.log(db, task, action, current_user, detail)
+        msg = "Sent back to the engineer"
     else:
-        raise HTTPException(400, "decision must be accept or rework")
+        raise HTTPException(400, "decision must be approve or reject")
     db.commit()
-    return {"message": msg, "work_status": tl.work_status(db, task)}
+    return {"message": msg, "work_status": tl.work_status(db, task),
+            "review": tl.review_state(task)}
+
+
+# ───────────────────────── engineer's documents ─────────────────────────
+TASKDOC_EXTS = {
+    ".pdf": "application/pdf",
+    ".doc": "application/msword",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xls": "application/vnd.ms-excel",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".csv": "text/csv",
+    ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
+}
+MAX_DOCS_PER_UPLOAD = 10
+
+
+def _doc_out(d, names=None):
+    ext = os.path.splitext(d.original_name or "")[1].lower().lstrip(".")
+    return {
+        "id": d.id, "assignment_id": d.assignment_id, "name": d.original_name,
+        "type": ext.upper() or "FILE", "content_type": d.content_type, "size_bytes": d.size_bytes,
+        "uploaded_at": tl._iso(d.uploaded_at),
+        "engineer_name": (names or {}).get(d.engineer_id),
+        "url": f"/api/task-documents/{d.id}/file",
+    }
+
+
+def task_documents(db, task_ids):
+    """{task id: [document rows]} oldest first."""
+    out = {}
+    if not task_ids:
+        return out
+    docs = db.query(models.TaskDocument).filter(
+        models.TaskDocument.assignment_id.in_(list(task_ids))).order_by(models.TaskDocument.id).all()
+    names = _names(db, [d.engineer_id for d in docs])
+    for d in docs:
+        out.setdefault(d.assignment_id, []).append(_doc_out(d, names))
+    return out
+
+
+@router.post("/tasks/{task_id}/documents", status_code=201)
+def upload_task_documents(task_id: int, files: List[UploadFile] = File(...),
+                          db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    """The engineer adds files to his work (PDF, Word, Excel, CSV, JPG, PNG; 8 MB each).
+    Earlier files are kept. Not while the task is being reviewed or once completed."""
+    task = access.get_assignment(db, current_user, task_id, roles=(ENGINEER,))
+    if task.completion_status in tl.IN_REVIEW:
+        raise HTTPException(400, "The task is being reviewed. Cancel 'I have completed' to add files.")
+    if tl.progress(db, task)["is_completed"]:
+        raise HTTPException(400, "This task is already completed")
+    files = [f for f in (files or []) if f and f.filename]
+    if not files:
+        raise HTTPException(400, "Please choose at least one file")
+    if len(files) > MAX_DOCS_PER_UPLOAD:
+        raise HTTPException(400, f"Up to {MAX_DOCS_PER_UPLOAD} files at a time")
+    saved = []
+    try:
+        for f in files:
+            original = os.path.basename(f.filename.replace("\\", "/"))[:200] or "file"
+            ext = os.path.splitext(original)[1].lower()
+            if ext not in TASKDOC_EXTS:
+                raise HTTPException(400, f"{original}: only PDF, Word, Excel, CSV, JPG and PNG files are allowed")
+            data = f.file.read(MAX_FILE_BYTES + 1)
+            if len(data) > MAX_FILE_BYTES:
+                raise HTTPException(400, f"{original}: file is larger than 8 MB")
+            if not data:
+                raise HTTPException(400, f"{original}: the file is empty")
+            stored = f"{uuid.uuid4().hex}{ext}"
+            with open(os.path.join(TASKDOC_DIR, stored), "wb") as out:
+                out.write(data)
+            saved.append(stored)
+            db.add(models.TaskDocument(
+                assignment_id=task.id, engineer_id=current_user.id, file_name=stored,
+                original_name=original, content_type=TASKDOC_EXTS[ext], size_bytes=len(data),
+            ))
+        tl.log(db, task, "documents_uploaded", current_user, ", ".join(
+            os.path.basename(f.filename) for f in files)[:1000])
+        db.commit()
+    except Exception:
+        db.rollback()
+        for name in saved:              # nothing half-saved
+            try:
+                os.remove(os.path.join(TASKDOC_DIR, name))
+            except OSError:
+                pass
+        raise
+    return {"message": f"{len(files)} file(s) uploaded",
+            "documents": task_documents(db, [task.id]).get(task.id, [])}
+
+
+@router.get("/tasks/{task_id}/documents")
+def list_task_documents(task_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    access.require_role(current_user, SUPERADMIN, MEMBER, ENGINEER)
+    task = access.get_assignment(db, current_user, task_id)
+    return task_documents(db, [task.id]).get(task.id, [])
+
+
+def _client_may_see(db, user, task):
+    """Customers see a task's documents only after the final (Super Admin) approval."""
+    if not getattr(user, "client_id", None):
+        return False
+    project = db.query(models.Project).filter(models.Project.project_id == task.project_id).first()
+    return bool(project and project.client_id == user.client_id
+                and task.completion_status == tl.ACCEPTED)
+
+
+@router.get("/task-documents/{doc_id}/file")
+def task_document_file(doc_id: int, download: bool = False, db: Session = Depends(get_db),
+                       current_user=Depends(get_current_user)):
+    doc = db.query(models.TaskDocument).filter(models.TaskDocument.id == doc_id).first()
+    if not doc:
+        raise HTTPException(404, "Not found")
+    task = db.query(models.TaskAssignment).filter(models.TaskAssignment.id == doc.assignment_id).first()
+    if not task:
+        raise HTTPException(404, "Not found")
+    if getattr(current_user, "client_id", None):
+        if not _client_may_see(db, current_user, task):
+            raise HTTPException(404, "Not found")
+    else:
+        access.get_assignment(db, current_user, task.id)    # staff and the engineer who owns it
+    path = os.path.join(TASKDOC_DIR, os.path.basename(doc.file_name or ""))
+    if not os.path.isfile(path):
+        raise HTTPException(404, "Not found")
+    return FileResponse(path, media_type=doc.content_type or "application/octet-stream",
+                        filename=doc.original_name,
+                        content_disposition_type="attachment" if download else "inline",
+                        headers={"Cache-Control": "private, no-store"})
 
 
 # ───────────────────────── change the engineer of a task ─────────────────────────
@@ -1030,7 +1292,7 @@ def reassign_task(task_id: int, body: TaskReassign, db: Session = Depends(get_db
     proof approved on this project."""
     access.require_role(current_user, SUPERADMIN, MEMBER)
     task = access.get_assignment(db, current_user, task_id)
-    if task.completion_status in (tl.SUBMITTED, tl.ACCEPTED):
+    if task.completion_status in tl.IN_REVIEW + (tl.ACCEPTED,):
         raise HTTPException(400, "This task is already completed, so it can't be moved")
     if tl.subtask_begun(db, task.id):
         raise HTTPException(400, f"{task.engineer_name or 'The engineer'} has already started this task, "

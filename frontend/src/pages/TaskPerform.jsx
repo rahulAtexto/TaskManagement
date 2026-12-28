@@ -1111,6 +1111,7 @@ import axios from "axios";
 import { useParams, useNavigate } from "react-router-dom";
 import { sendLocation, useLocationPings } from "../utils/location";
 import { TimerBadge, CustomerDeadline, WorkStatusBadge } from "../components/TaskTimer";
+import { DocumentsButton } from "../components/DocumentsModal";
 import { formatHours } from "../utils/duration";
 
 const BASE_URL = "/api";
@@ -1135,6 +1136,8 @@ const PerformTask = () => {
   // Deadline, timer, completion state and which subtasks count as done (from the server)
   const [overview, setOverview] = useState(null);
   const [doneNote, setDoneNote] = useState("");
+  const [docFiles, setDocFiles] = useState([]);       // files chosen, sent with "I have completed"
+  const DOC_ACCEPT = ".pdf,.doc,.docx,.xls,.xlsx,.csv,.jpg,.jpeg,.png";
 
   const token = localStorage.getItem("token");
   const headers = { Authorization: `Bearer ${token}` };
@@ -1235,6 +1238,12 @@ const PerformTask = () => {
     if (!window.confirm("Send this task to your member as completed?")) return;
     setActionLoading(true);
     try {
+      if (docFiles.length) {                       // documents first, then "I have completed"
+        const fd = new FormData();
+        docFiles.forEach((f) => fd.append("files", f));
+        await axios.post(`${BASE_URL}/tasks/${taskId}/documents`, fd, { headers });
+        setDocFiles([]);
+      }
       await axios.post(`${BASE_URL}/tasks/${taskId}/complete`, { note: doneNote }, { headers });
       sendLocation(taskId, "task_end");
       setDoneNote("");
@@ -1422,11 +1431,18 @@ const PerformTask = () => {
         {/* Sent back by the member */}
         {workStatus === "rework" && (
           <div className="bg-orange-50 border border-orange-200 text-orange-800 rounded-2xl p-5">
-            <p className="font-semibold">Your member sent this task back for rework</p>
-            {overview?.review_note && <p className="text-sm mt-1"><span>Reason:</span> {overview.review_note}</p>}
-            <p className="text-sm mt-1">
-              <span>Do these again:</span> {(overview?.subtasks || []).filter(s => s.rework).map(s => s.name).join(", ")}
+            <p className="font-semibold">
+              {overview?.review?.label === "admin_rejected"
+                ? "The Super Admin rejected your work. Please correct it and send it again."
+                : "Your Tionix member rejected your work. Please correct it and send it again."}
             </p>
+            {overview?.review_note && <p className="text-sm mt-1"><span>Reason:</span> {overview.review_note}</p>}
+            {(overview?.subtasks || []).some(s => s.rework) && (
+              <p className="text-sm mt-1">
+                <span>Do these again:</span> {(overview?.subtasks || []).filter(s => s.rework).map(s => s.name).join(", ")}
+              </p>
+            )}
+            <p className="text-sm mt-1">You can upload corrected documents below and press "I have completed" again.</p>
             {!isStarted && <p className="text-sm mt-1">Ask your member to start a new shift.</p>}
           </div>
         )}
@@ -1434,8 +1450,20 @@ const PerformTask = () => {
         {/* Waiting for the member */}
         {waitingForReview && (
           <div className="bg-purple-50 border border-purple-200 text-purple-800 rounded-2xl p-5">
-            <p className="font-semibold">Sent for review. Waiting for your member.</p>
-            <p className="text-sm mt-1">Your member will accept the work or send it back with what to do again.</p>
+            <p className="font-semibold">
+              {overview?.review?.label === "tionix_approved"
+                ? "Approved by your Tionix member. Waiting for the Super Admin's final approval."
+                : "Sent for review. Waiting for your Tionix member."}
+            </p>
+            <p className="text-sm mt-1">
+              The task counts as completed only after your Tionix member and then the Super Admin approve it.
+            </p>
+            {(overview?.engineer_documents || []).length > 0 && (
+              <div className="mt-2 flex items-center gap-2 text-sm">
+                Your documents: <DocumentsButton docs={overview.engineer_documents} title="My documents" />
+              </div>
+            )}
+            {overview?.review?.label === "submitted" && (<>
             <button
               onClick={handleCancelComplete}
               disabled={actionLoading}
@@ -1446,6 +1474,7 @@ const PerformTask = () => {
             <p className="text-xs mt-2 text-purple-700">
               Pressed it by mistake? You can take it back until your member reviews it.
             </p>
+            </>)}
           </div>
         )}
 
@@ -1458,9 +1487,26 @@ const PerformTask = () => {
               rows={2}
               value={doneNote}
               onChange={(e) => setDoneNote(e.target.value)}
-              placeholder="Note for your member (optional)"
+              placeholder="Remarks for your member (optional)"
               className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-emerald-500"
             />
+            <div className="border border-dashed border-gray-300 rounded-lg p-3">
+              <label className="block text-sm font-medium text-gray-700">
+                Supporting documents <span className="text-gray-400 font-normal">(optional · PDF, Word, Excel, CSV, JPG, PNG · 8 MB each)</span>
+                <input type="file" multiple accept={DOC_ACCEPT} className="mt-2 block w-full text-sm"
+                  onChange={(e) => setDocFiles(Array.from(e.target.files || []).slice(0, 10))} />
+              </label>
+              {docFiles.length > 0 && (
+                <ul className="mt-2 text-xs text-gray-600 space-y-0.5">
+                  {docFiles.map((f, i) => <li key={i}>📄 {f.name}</li>)}
+                </ul>
+              )}
+              {(overview?.engineer_documents || []).length > 0 && (
+                <div className="mt-2 flex items-center gap-2 text-xs text-gray-500">
+                  Already uploaded: <DocumentsButton docs={overview.engineer_documents} title="My documents" />
+                </div>
+              )}
+            </div>
             <button
               onClick={handleComplete}
               disabled={actionLoading}

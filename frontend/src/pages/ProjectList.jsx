@@ -999,6 +999,7 @@ import React, { useState, useMemo, useEffect } from "react";
 import axios from "axios";
 import AdminTag from "../components/AdminTag";
 import ProjectStatusBadge from "../components/ProjectStatusBadge";
+import { DocumentsButton } from "../components/DocumentsModal";
 
 const BASE_URL = "/api";
 
@@ -1185,6 +1186,9 @@ function ProjectList() {
                       <th className="px-6 py-4 text-left font-medium">Type</th>
                       <th className="px-6 py-4 text-left font-medium">Location</th>
                       <th className="px-6 py-4 text-left font-medium">Deadline</th>
+                      <th className="px-6 py-4 text-left font-medium">Remarks</th>
+                      <th className="px-6 py-4 text-left font-medium">Documents</th>
+                      <th className="px-6 py-4 text-left font-medium">Status</th>
                     </tr>
                   </thead>
 
@@ -1203,7 +1207,6 @@ function ProjectList() {
                         <td className="px-6 py-4 font-semibold text-blue-700">
                           {project.project_id}
                           {project.created_by_admin && <AdminTag className="ml-2" />}
-                          <ProjectStatusBadge status={project.status} className="ml-2" />
                         </td>
                         <td className="px-6 py-4">{project.service || "—"}</td>
                         <td className="px-6 py-4">{project.project_type || "—"}</td>
@@ -1250,6 +1253,27 @@ function ProjectList() {
                               </button>
                             )
                           )}
+                        </td>
+                        {/* engineer's remarks and files appear after Tionix and the Super Admin approve the work */}
+                        <td className="px-4 py-4 text-gray-700 min-w-[180px] max-w-[240px]">
+                          {(project.engineer_remarks || []).length > 0 ? (
+                            <ul className="space-y-1">
+                              {project.engineer_remarks.map((rm, i) => (
+                                <li key={i} className="text-sm leading-snug">{rm}</li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <span className="text-xs text-gray-400">
+                              {project.is_completed ? "—" : "Available after approval"}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-4">
+                          <DocumentsButton docs={project.documents || []} title={`Documents · ${project.project_id}`}
+                            emptyText={project.is_completed ? "No documents" : "Available after approval"} />
+                        </td>
+                        <td className="px-4 py-4 whitespace-nowrap">
+                          <ProjectStatusBadge status={project.status} />
                         </td>
                       </tr>
                     ))}
@@ -1328,6 +1352,30 @@ function ProjectList() {
                       ))}
                     </tbody>
                   </table>
+                </div>
+
+                {/* added for the customer once Tionix and the Super Admin approved the work */}
+                <div className="mt-8 grid md:grid-cols-2 gap-6">
+                  <div>
+                    <h4 className="text-lg font-semibold mb-3">Engineer remarks</h4>
+                    {(report.engineer_remarks || []).length ? (
+                      <ul className="space-y-2">
+                        {report.engineer_remarks.map((rm, i) => (
+                          <li key={i} className="bg-gray-50 border border-gray-200 rounded-lg px-4 py-2 text-sm">{rm}</li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-sm text-gray-400">Shown here after the work is approved.</p>
+                    )}
+                  </div>
+                  <div>
+                    <h4 className="text-lg font-semibold mb-3">Documents</h4>
+                    {(report.documents || []).length ? (
+                      <DocumentsButton docs={report.documents} title={`Documents · ${report.project_id}`} />
+                    ) : (
+                      <p className="text-sm text-gray-400">Shown here after the work is approved.</p>
+                    )}
+                  </div>
                 </div>
               </>
             ) : null}
