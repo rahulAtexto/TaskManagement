@@ -321,8 +321,7 @@ import { usePopup } from "../utils/PopupContext";
 import { validateUserForm } from "../utils/validation";
 import { useNavigate } from "react-router-dom";
 import PasswordInput from "../components/PasswordInput";
-import { CountrySelect } from "react-country-state-city";
-import "react-country-state-city/dist/react-country-state-city.css";
+import CountryPicker from "../components/CountryPicker";
 
 function UserAdd() {
   const { showPopup } = usePopup();
@@ -639,10 +638,10 @@ function UserAdd() {
 
             <div className="space-y-1">
               <label className="text-sm font-medium text-gray-600">Country</label>
-              <CountrySelect
+              <CountryPicker
                 key={countryKey}
+                value={country?.name || ""}
                 onChange={(c) => setCountry(c && c.name ? c : null)}
-                placeHolder="Select Country"
                 disabled={!canAdd}
               />
             </div>

@@ -56,6 +56,8 @@ NEW_COLUMNS = {
         "reviewed_at": "TIMESTAMP",
         "rework_since": "TIMESTAMP",
         "rework_subtask_ids": "VARCHAR(500)",
+        "rate_currency": "VARCHAR(10)",
+        "rate_currency_symbol": "VARCHAR(10)",
         "member_review": "VARCHAR(20)",
         "member_reviewed_by": "INTEGER",
         "member_reviewed_at": "TIMESTAMP",
@@ -153,6 +155,17 @@ def run(engine):
             )).rowcount
             if n:
                 print(f" [migration] {n} timer(s) paused until the next session Start")
+
+        # Older tasks get their engineer's currency (rates were entered in it).
+        if engine.dialect.name == "postgresql" and insp.has_table("task_assignments"):
+            n = conn.execute(text(
+                "UPDATE task_assignments t SET rate_currency = u.rate_currency, "
+                "rate_currency_symbol = u.rate_currency_symbol "
+                "FROM users u WHERE u.id = t.engineer_id AND t.rate_currency IS NULL "
+                "AND u.rate_currency IS NOT NULL"
+            )).rowcount
+            if n:
+                print(f" [migration] {n} task(s) got their engineer's currency")
 
         # Make sure the first organisation exists
         org_id = conn.execute(

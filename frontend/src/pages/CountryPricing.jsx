@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import axios from "axios";
-import { CountrySelect } from "react-country-state-city";
-import "react-country-state-city/dist/react-country-state-city.css";
+import CountryPicker from "../components/CountryPicker";
 import { useT } from "../i18n";
 import { authHeaders, errorText } from "../utils/auth";
 
@@ -111,7 +110,7 @@ export default function CountryPricing() {
             {editing ? (
               <div className={`${input} bg-gray-100`}>{form.country}</div>
             ) : (
-              <CountrySelect key={pickerKey} onChange={pickCountry} placeHolder={t("Select Country")} />
+              <CountryPicker key={pickerKey} value={form.country} onChange={pickCountry} placeholder={t("Select Country")} />
             )}
           </div>
           <div className="grid grid-cols-2 gap-3">

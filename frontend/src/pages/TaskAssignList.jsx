@@ -177,7 +177,7 @@
 // //                         <td className="px-4 py-3">{index + 1}</td>
 // //                         <td className="px-4 py-3 font-medium">#{task.project_id}</td>
 // //                         <td className="px-4 py-3 font-medium">{task.engineer_name}</td>
-// //                         <td className="px-4 py-3">₹ {task.test_rate || 0}</td>
+// //                         <td className="px-4 py-3">{money(task, task.test_rate)}</td>
 // //                         <td className="px-4 py-3">{task.return_mode || "-"}</td>
 // //                         <td className="px-4 py-3 text-xs">{task.return_address || "-"}</td>
 // //                         <td className="px-4 py-3">{task.return_contact || "-"}</td>
@@ -395,7 +395,7 @@
 //                         <td className="px-4 py-3">{index + 1}</td>
 //                         <td className="px-4 py-3 font-medium">#{task.project_id}</td>
 //                         <td className="px-4 py-3 font-medium">{task.engineer_name}</td>
-//                         <td className="px-4 py-3">₹ {task.test_rate || 0}</td>
+//                         <td className="px-4 py-3">{money(task, task.test_rate)}</td>
 //                         <td className="px-4 py-3">{task.return_mode || "-"}</td>
 //                         <td className="px-4 py-3 text-xs">{task.return_address || "-"}</td>
 //                         <td className="px-4 py-3">{task.return_contact || "-"}</td>
@@ -430,6 +430,7 @@ import { useState, useEffect } from "react";
 import axios from "axios";
 import { usePopup } from "../utils/PopupContext";
 import ChangeEngineerModal from "../components/ChangeEngineerModal";
+import { money } from "../utils/money";
 
 function TaskAssignList() {
   const [activeTab, setActiveTab] = useState("unassigned");
@@ -619,7 +620,7 @@ function TaskAssignList() {
                         <td className="px-4 py-3 font-medium">{task.project_id}</td>
                         <td className="px-4 py-3">{task.client_name || "-"}</td>
                         <td className="px-4 py-3 font-medium">{task.engineer_name}</td>
-                        <td className="px-4 py-3">₹ {task.test_rate || 0}</td>
+                        <td className="px-4 py-3">{money(task, task.test_rate)}</td>
                         <td className="px-4 py-3">{task.return_mode || "-"}</td>
                         <td className="px-4 py-3 text-xs">{task.return_address || "-"}</td>
                         <td className="px-4 py-3">{task.return_contact || "-"}</td>

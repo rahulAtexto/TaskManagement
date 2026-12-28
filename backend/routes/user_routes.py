@@ -1127,6 +1127,8 @@ async def assign_task(
             engineer_id=engineer_id,
             engineer_name=engineer_name or engineer.name,
             test_rate=test_rate,
+            rate_currency=engineer.rate_currency,          # the rate is in the engineer's currency
+            rate_currency_symbol=engineer.rate_currency_symbol,
             return_mode=return_mode,
             return_address=return_address,
             return_contact=return_contact,
@@ -1184,6 +1186,7 @@ async def assign_task(
             "engineer_id": assignment.engineer_id,
             "engineer_name": assignment.engineer_name,
             "test_rate": assignment.test_rate,
+            **tl.currency_fields(assignment),
             "return_mode": assignment.return_mode,
             "return_address": assignment.return_address,
             "return_contact": assignment.return_contact,
@@ -1967,6 +1970,7 @@ def get_assigned_tasks(
             "engineer_id": a.engineer_id,
             "engineer_name": a.engineer_name,
             "test_rate": a.test_rate,
+            **tl.currency_fields(a),
             "return_mode": a.return_mode,
             "return_address": a.return_address,
             "return_contact": a.return_contact,
@@ -2052,6 +2056,7 @@ def get_assigned_task(
         "engineer_id": task.engineer_id,
         "engineer_name": task.engineer_name,
         "test_rate": task.test_rate,
+        **tl.currency_fields(task),
         "return_mode": task.return_mode,
         "return_address": task.return_address,
         "return_contact": task.return_contact,
@@ -2127,6 +2132,7 @@ def get_my_tasks(db: Session = Depends(get_db), current_user = Depends(get_curre
             "project_id": task.project_id,
             "engineer_name": task.engineer_name,
             "test_rate": task.test_rate,
+            **tl.currency_fields(task),
             "return_mode": task.return_mode,
             "deadline": tl.customer_deadline(db, task.project_id),   # the customer's deadline
             "customer_deadline": tl.customer_deadline(db, task.project_id),
@@ -3061,6 +3067,7 @@ def get_assigned_tasks(
             "engineer_id": a.engineer_id,
             "engineer_name": a.engineer_name,
             "test_rate": a.test_rate,
+            **tl.currency_fields(a),
             "return_mode": a.return_mode,
             "return_address": a.return_address,
             "return_contact": a.return_contact,
@@ -3106,6 +3113,7 @@ def get_task_manage_list(
                 "stage": access.stage_of(task),
                 "engineer_name": task.engineer_name,
                 "test_rate": task.test_rate,
+                **tl.currency_fields(task),
                 "return_mode": task.return_mode,
                 "assigned_at": getattr(task, "assigned_at", None),
             })
@@ -3127,6 +3135,7 @@ def get_task_manage_list(
             "stage": access.stage_of(task),
             "engineer_name": task.engineer_name,
             "test_rate": task.test_rate,
+            **tl.currency_fields(task),
             "return_mode": task.return_mode,
             "assigned_at": getattr(task, "assigned_at", None),
         }
@@ -3334,6 +3343,7 @@ def get_task_report(
         total_amount = tl.amount(total_hours, rate_per_day)
 
         return {
+            **tl.currency_fields(task),          # amounts are in the engineer's currency
             "task_id": task.id,
             "project_id": task.project_id,
             "project_name": task.project_id,   # the project title

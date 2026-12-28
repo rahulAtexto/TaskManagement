@@ -279,6 +279,8 @@ class EngineerApproval(BaseModel):
     manager_id: int
     ft_test_rate_per_day: float
     retest_rate_per_day: float
+    rate_currency: Optional[str] = None
+    rate_currency_symbol: Optional[str] = None
 
 
 @router.post("/signups/customer/{client_id}/approve")
@@ -307,6 +309,14 @@ def approve_engineer(user_pk: int, body: EngineerApproval, db: Session = Depends
     u.manager_id = member.id
     u.ft_test_rate_per_day = body.ft_test_rate_per_day
     u.retest_rate_per_day = body.retest_rate_per_day
+    # rates are in the currency of the engineer's country pricing (if set)
+    price = db.query(models.CountryPricing).filter(
+        func.lower(models.CountryPricing.country) == (u.country or "").strip().lower()).first() if u.country else None
+    if body.rate_currency:
+        u.rate_currency = body.rate_currency.strip().upper()[:10]
+        u.rate_currency_symbol = (body.rate_currency_symbol or "").strip()[:10] or None
+    elif price:
+        u.rate_currency, u.rate_currency_symbol = price.currency, price.currency_symbol
     u.status = access.ACTIVE
     u.is_active = True
     db.commit()
@@ -1416,6 +1426,7 @@ def reassign_task(task_id: int, body: TaskReassign, db: Session = Depends(get_db
     task.engineer_id = new.id
     task.engineer_name = new.name
     task.test_rate = _rate_for(new, project)
+    task.rate_currency, task.rate_currency_symbol = new.rate_currency, new.rate_currency_symbol
     task.stage = stage
     for k, v in ret.items():
         setattr(task, k, v)

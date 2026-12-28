@@ -110,6 +110,22 @@ def progress(db, task):
     }
 
 
+DEFAULT_CURRENCY = ("INR", "₹")     # tasks from before currencies were saved
+
+
+def currency_of(task):
+    """(code, symbol) of the task's rate: the engineer's currency at assignment."""
+    code = getattr(task, "rate_currency", None)
+    if not code:
+        return DEFAULT_CURRENCY
+    return code, getattr(task, "rate_currency_symbol", None) or code
+
+
+def currency_fields(task):
+    code, sym = currency_of(task)
+    return {"currency": code, "currency_symbol": sym}
+
+
 def review_state(task, prog_completed=None):
     """The two approval stages of a task, for the pages.
 

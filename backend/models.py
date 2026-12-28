@@ -289,6 +289,9 @@ class TaskAssignment(Base):
     rework_subtask_ids = Column(String(500), nullable=True)  # comma separated subtask ids to redo
     # Two-level approval of the engineer's "I have completed":
     # stage 1 Tionix member, stage 2 Super Admin. Completed only after both.
+    # currency of test_rate: the engineer's currency when the task was assigned
+    rate_currency = Column(String(10), nullable=True)
+    rate_currency_symbol = Column(String(10), nullable=True)
     member_review = Column(String(20), nullable=True)      # pending | approved | rejected
     member_reviewed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     member_reviewed_at = Column(DateTime, nullable=True)
