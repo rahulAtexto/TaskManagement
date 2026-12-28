@@ -500,3 +500,35 @@ class TaskEvent(Base):
     detail = Column(Text, nullable=True)
     by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class EmailLog(Base):
+    """Every email the app sent or tried to send (see backend/mailer)."""
+    __tablename__ = "email_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    event = Column(String(60), index=True)
+    to_email = Column(String(200), index=True)
+    sent_to = Column(String(200), nullable=True)        # differs when MAIL_REDIRECT_TO is set
+    subject = Column(String(255))
+    html = Column(Text)
+    text = Column(Text)
+    project_pk = Column(Integer, nullable=True, index=True)
+    task_id = Column(Integer, nullable=True)
+    once_key = Column(String(200), nullable=True, index=True)
+    status = Column(String(20), default="queued", index=True)   # queued | sending | sent | console | failed
+    provider = Column(String(20), nullable=True)
+    message_id = Column(String(200), nullable=True)
+    attempts = Column(Integer, default=0)
+    error = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+    sent_at = Column(DateTime, nullable=True)
+
+
+class EmailSetting(Base):
+    """On/off switch per kind of email (no row = on)."""
+    __tablename__ = "email_settings"
+
+    event = Column(String(60), primary_key=True)
+    enabled = Column(Boolean, default=True, nullable=False)
+

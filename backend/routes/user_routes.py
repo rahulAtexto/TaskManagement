@@ -24,6 +24,7 @@ import models
 import schemas
 import access
 import task_logic as tl
+from mailer import notify          # emails to the customer (see backend/mailer)
 from access import role_of, SUPERADMIN, MEMBER, ENGINEER, CLIENT
 from database import SessionLocal
 import os
@@ -763,6 +764,7 @@ async def create_project(
         db.add(project)
         db.commit()
         db.refresh(project)
+        notify("project_created", project_pk=project.id)
 
         return {
             "message": "Project created successfully",
@@ -880,6 +882,8 @@ def extend_project_deadline(
         tl.log(db, t, "deadline_extended", current_user,
                f"{old.isoformat() if old else '-'} -> {new.isoformat()}")
     db.commit()
+    notify("deadline_extended", project_pk=project.id,
+           extra={"old_deadline": old.strftime("%d %b %Y") if old else "not set"})
     return {
         "message": "Deadline extended",
         "deadline": project.deadline.isoformat(),
@@ -1187,6 +1191,7 @@ async def assign_task(
                     )
             db.commit()
 
+        notify("engineer_assigned", task_id=assignment.id)
         return {
             "id": assignment.id,
             "stage": assignment.stage,
@@ -2680,6 +2685,7 @@ def accept_task(task_id: int, db: Session = Depends(get_db), current_user = Depe
     execution.accept_time = datetime.now()
     db.commit()
     db.refresh(execution)
+    notify("work_started", task_id=task_id)        # first start only (once per task)
 
     return {
         "message": "Accepted",

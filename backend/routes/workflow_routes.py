@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 import access
 import models
 import task_logic as tl
+from mailer import notify          # emails to the customer (see backend/mailer)
 from watermark import add_watermark
 from access import CLIENT, ENGINEER, MEMBER, SUPERADMIN, role_of
 from routes.user_routes import (
@@ -291,6 +292,7 @@ def approve_customer(client_id: int, db: Session = Depends(get_db), current_user
         raise HTTPException(404, "Not found")
     c.status = access.ACTIVE
     db.commit()
+    notify("client_account_approved", client_id=c.client_id)
     return {"message": "Customer approved"}
 
 
@@ -528,6 +530,7 @@ def assign_project_member(project_pk: int, body: MemberAssign, db: Session = Dep
         models.TaskAssignment.project_id == project.project_id
     ).update({models.TaskAssignment.member_id: member.id}, synchronize_session=False)
     db.commit()
+    notify("project_accepted", project_pk=project.id)
     return {"message": "Project given to member", "member_id": member.id}
 
 
@@ -726,6 +729,12 @@ def review_proof(proof_id: int, body: ProofReview, db: Session = Depends(get_db)
     proof.reviewed_by = current_user.id
     proof.reviewed_at = datetime.utcnow()
     db.commit()
+    if proof.status == "approved":
+        devs = _proof_devices(db, [proof]).get(proof.id, [])
+        listed = ", ".join(f"{d.get('model_number') or 'device'} (IMEI {d.get('imei') or '-'})" for d in devs)
+        notify("device_collected" if proof.kind == "collection" else "device_returned",
+               task_id=task.id, extra={"devices": listed or "see your account"},
+               once_key=f"proof:{proof.id}")
     return {"message": "Saved", "stage": access.stage_of(task), "status": proof.status}
 
 
@@ -1086,6 +1095,7 @@ def complete_task(task_id: int, body: CompleteBody, db: Session = Depends(get_db
     task.completed_at = datetime.utcnow()
     tl.log(db, task, "completed", current_user, task.completion_note)
     db.commit()
+    notify("work_submitted", task_id=task.id)
     return {"message": "Sent to your member for review", "work_status": "submitted"}
 
 
@@ -1202,6 +1212,14 @@ def review_completion(task_id: int, body: CompletionReview, db: Session = Depend
     else:
         raise HTTPException(400, "decision must be approve or reject")
     db.commit()
+    if task.completion_status == tl.ACCEPTED:
+        # the final approval: the customer hears it now
+        siblings = db.query(models.TaskAssignment).filter(
+            models.TaskAssignment.project_id == task.project_id).all()
+        if tl.project_status(db, siblings)["is_completed"]:
+            notify("project_completed", task_id=task.id)
+        else:
+            notify("project_part_completed", task_id=task.id, once_key=f"part:{task.id}")
     return {"message": msg, "work_status": tl.work_status(db, task),
             "review": tl.review_state(task)}
 
@@ -1441,5 +1459,6 @@ def reassign_task(task_id: int, body: TaskReassign, db: Session = Depends(get_db
                f"{getattr(old_member, 'name', None) or '-'} → {member.name}")
         msg += f" (Tionix member: {member.name})"
     db.commit()
+    notify("engineer_changed", task_id=task.id)
     return {"message": msg, "id": task.id, "moved": "task"}
 

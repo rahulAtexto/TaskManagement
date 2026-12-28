@@ -69,4 +69,7 @@ app.include_router(user_routes.router)
 from routes import workflow_routes
 app.include_router(workflow_routes.router)
 
+from mailer.routes import router as email_router      # email settings + log (Super Admin)
+app.include_router(email_router)
+
 
