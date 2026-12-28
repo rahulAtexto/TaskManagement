@@ -3383,11 +3383,11 @@ def get_client_project_report(
         is_assigned = len(tasks) > 0
 
         all_subtasks = []
-        execution_ids = [
-            e.execution_id for e in db.query(models.ProjectExecution).filter(
-                models.ProjectExecution.task_assignment_id.in_([t.id for t in tasks] or [0])
-            ).all() if getattr(e, "execution_id", None)
-        ]
+        execs = db.query(models.ProjectExecution).filter(
+            models.ProjectExecution.task_assignment_id.in_([t.id for t in tasks] or [0])
+        ).all()
+        exec_task = {e.execution_id: e.task_assignment_id for e in execs if getattr(e, "execution_id", None)}
+        execution_ids = list(exec_task)
         if execution_ids:
             rows = db.query(
                 models.ProjectSubtaskExecution, models.SubTask.subtask_name
@@ -3403,11 +3403,25 @@ def get_client_project_report(
                     "subtask_name": subtask_name or "Untitled",
                     "done": se.subtask_end_time is not None,
                     "remarks": getattr(se, "remarks", None),
+                    "task_id": exec_task.get(se.execution_id),
                 })
+        # one engineer's work stays together, so its documents can sit beside it
+        order = {t.id: i for i, t in enumerate(sorted(tasks, key=lambda x: x.id))}
+        all_subtasks.sort(key=lambda r: order.get(r["task_id"], 10**6))
 
         work = _approved_work(db, {project.project_id: tasks}).get(
             project.project_id, {"remarks": [], "documents": []})
+        # per task, only after the final approval: engineer's remark and files
+        from routes.workflow_routes import task_documents
+        approved = [t for t in tasks if t.completion_status == tl.ACCEPTED]
+        docs = task_documents(db, [t.id for t in approved])
+        task_work = {str(t.id): {
+            "remark": t.completion_note,
+            "documents": [{k: d[k] for k in ("id", "name", "type", "size_bytes", "uploaded_at", "url")}
+                          for d in docs.get(t.id, [])],
+        } for t in approved}
         return {
+            "task_work": task_work,
             "engineer_remarks": work["remarks"],     # only after the final approval
             "documents": work["documents"],
             "project_id": project.project_id,

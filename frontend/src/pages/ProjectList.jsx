@@ -1340,43 +1340,51 @@ function ProjectList() {
                         <th className="px-4 py-3 text-left w-16">Sr</th>
                         <th className="px-4 py-3 text-left">Subtask</th>
                         <th className="px-4 py-3 text-left">Remarks</th>
+                        <th className="px-4 py-3 text-left w-64">Documents</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {(report.subtasks || []).map((sub, i) => (
-                        <tr key={i} className="border-t hover:bg-gray-50">
-                          <td className="px-4 py-3">{i + 1}</td>
-                          <td className="px-4 py-3">{sub.subtask_name}</td>
-                          <td className="px-4 py-3">{sub.remarks || (sub.done ? "—" : "In progress")}</td>
-                        </tr>
-                      ))}
+                      {(() => {
+                        const rows = report.subtasks || [];
+                        // one Documents cell for all subtasks of the same engineer's task
+                        const span = rows.map((sub, i) => {
+                          if (i > 0 && rows[i - 1].task_id === sub.task_id) return 0;
+                          let n = 1;
+                          while (i + n < rows.length && rows[i + n].task_id === sub.task_id) n++;
+                          return n;
+                        });
+                        return rows.map((sub, i) => {
+                          const work = (report.task_work || {})[String(sub.task_id)];
+                          return (
+                            <tr key={i} className="border-t hover:bg-gray-50 align-top">
+                              <td className="px-4 py-3">{i + 1}</td>
+                              <td className="px-4 py-3">{sub.subtask_name}</td>
+                              <td className="px-4 py-3">{sub.remarks || (sub.done ? "—" : "In progress")}</td>
+                              {span[i] > 0 && (
+                                <td rowSpan={span[i]} className="px-4 py-3 border-l bg-white">
+                                  {work ? (
+                                    <div className="space-y-2">
+                                      <DocumentsButton docs={work.documents} title={`Documents · ${report.project_id}`}
+                                        emptyText="No documents" />
+                                      {work.remark && (
+                                        <p className="text-xs text-gray-600">
+                                          <span className="font-semibold text-gray-700">Engineer remark:</span> {work.remark}
+                                        </p>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    <span className="text-xs text-gray-400">Available after approval</span>
+                                  )}
+                                </td>
+                              )}
+                            </tr>
+                          );
+                        });
+                      })()}
                     </tbody>
                   </table>
                 </div>
 
-                {/* added for the customer once Tionix and the Super Admin approved the work */}
-                <div className="mt-8 grid md:grid-cols-2 gap-6">
-                  <div>
-                    <h4 className="text-lg font-semibold mb-3">Engineer remarks</h4>
-                    {(report.engineer_remarks || []).length ? (
-                      <ul className="space-y-2">
-                        {report.engineer_remarks.map((rm, i) => (
-                          <li key={i} className="bg-gray-50 border border-gray-200 rounded-lg px-4 py-2 text-sm">{rm}</li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p className="text-sm text-gray-400">Shown here after the work is approved.</p>
-                    )}
-                  </div>
-                  <div>
-                    <h4 className="text-lg font-semibold mb-3">Documents</h4>
-                    {(report.documents || []).length ? (
-                      <DocumentsButton docs={report.documents} title={`Documents · ${report.project_id}`} />
-                    ) : (
-                      <p className="text-sm text-gray-400">Shown here after the work is approved.</p>
-                    )}
-                  </div>
-                </div>
               </>
             ) : null}
           </div>

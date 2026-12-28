@@ -417,6 +417,10 @@ const zh = {
   "Currency must be a code like INR, CNY or USD": "货币必须是代码，如 INR、CNY 或 USD",
   "Both rates must be more than 0": "两个费率都必须大于 0",
   "Field test and retest rates per day for each country. They are filled in automatically when a new engineer from that country is added, and can still be changed for that engineer.": "每个国家的外场测试和复测日费率。添加该国家的新工程师时会自动填入，并且仍可为该工程师修改。",
+  "All documents": "全部文件",
+  "Loading preview...": "正在加载预览...",
+  "Preview is not available for this file type. Please download it.": "此文件类型无法预览，请下载查看。",
+  "Engineer remark:": "工程师备注：",
   // ---- deadlines, timer and completion ----
   "{d}d {h}h {m}m": "{d}天 {h}小时 {m}分",
   "{h}h {m}m": "{h}小时 {m}分",
