@@ -247,6 +247,13 @@ def project_status(db, tasks):
             "waiting_review": waiting, "tasks": len(tasks)}
 
 
+def working_tasks(db, project):
+    """Tasks of the project that are not finished and not waiting for review."""
+    return [t for t in db.query(models.TaskAssignment).filter(
+                models.TaskAssignment.project_id == project.project_id)
+            if t.completion_status not in IN_REVIEW and not progress(db, t)["is_completed"]]
+
+
 def tasks_by_project(db, project_ids):
     out = {pid: [] for pid in project_ids}
     if project_ids:
@@ -394,14 +401,18 @@ def customer_deadline(db, project_id):
 # Engineers and members cannot add work until the customer or the Super Admin
 # sets a later deadline. Reviews, device returns and reports stay open.
 # The state is worked out live, so a new deadline releases it at once.
-def local_today():
+def local_now():
     import os
     try:
         from zoneinfo import ZoneInfo
         tz = ZoneInfo(os.getenv("APP_TIMEZONE", "").strip() or "Asia/Kolkata")
     except Exception:                       # no time-zone data: India time
         tz = timezone(timedelta(hours=5, minutes=30))
-    return datetime.now(tz).date()
+    return datetime.now(tz)
+
+
+def local_today():
+    return local_now().date()
 
 
 def project_by_title(db, project_id):

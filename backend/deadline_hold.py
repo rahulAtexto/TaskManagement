@@ -15,6 +15,7 @@ from datetime import datetime
 
 import models
 import notifications
+import reminders
 import task_logic as tl
 from database import SessionLocal
 
@@ -89,10 +90,12 @@ def _loop():
     while True:
         db = SessionLocal()
         try:
-            check(db)
-        except Exception:
-            log.exception("Deadline check failed")
-            db.rollback()
+            for job in (check, reminders.check):
+                try:
+                    job(db)
+                except Exception:
+                    log.exception("Deadline check failed")
+                    db.rollback()
         finally:
             db.close()
         time.sleep(CHECK_EVERY_S)
