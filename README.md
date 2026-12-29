@@ -113,12 +113,14 @@ Emails are sent through Twilio SendGrid when:
 | The engineer presses *I have completed* | The task's Tionix member |
 | The work is sent back for correction | The engineer, with the reason |
 | The Super Admin gives the final approval | The engineer and the member |
-| A sign-up is approved | The new customer or engineer |
+| Someone signs up | That person (confirmation) and the Super Admin (alert) |
+| A sign-up is approved or rejected | That customer or engineer |
 
 To turn them on, add these to `backend/.env` and restart the backend (see `backend/.env.example`):
 ```
 SENDGRID_API_KEY=<SendGrid API key with only the "Mail Send" permission>
 EMAIL_FROM=notify@tionixone.com
+ADMIN_EMAIL=<who hears about new sign-ups; leave out to use the email of every Super Admin account>
 ```
 `EMAIL_FROM` must be on a domain verified in SendGrid. While either setting is missing, no email is sent and everything else works as usual. People without an
 email address are skipped. If SendGrid is busy or unreachable an email is tried up to 3 times; failures are written to the backend log.

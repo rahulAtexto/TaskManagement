@@ -117,6 +117,7 @@ def _lat_lng(latitude, longitude):
 @limiter.limit("5/minute")
 def signup_customer(
     request: Request,
+    background: BackgroundTasks,
     company_name: str = Form(...),
     contact_name: str = Form(...),
     email: str = Form(...),
@@ -161,6 +162,7 @@ def signup_customer(
         mobile_no=mobile.strip(), email_id=email.strip(),
     ))
     db.commit()
+    notifications.signup_received(background, db, client)
     return {"message": "Thank you. Your account is waiting for approval."}
 
 
@@ -168,6 +170,7 @@ def signup_customer(
 @limiter.limit("5/minute")
 def signup_engineer(
     request: Request,
+    background: BackgroundTasks,
     name: str = Form(...),
     email: str = Form(...),
     mobile: str = Form(...),
@@ -220,6 +223,7 @@ def signup_engineer(
     )
     db.add(engineer)
     db.commit()
+    notifications.signup_received(background, db, engineer)
     return {"message": "Thank you. Your account is waiting for approval."}
 
 
@@ -331,7 +335,8 @@ def approve_engineer(user_pk: int, body: EngineerApproval, background: Backgroun
 
 
 @router.post("/signups/{kind}/{pk}/reject")
-def reject_signup(kind: str, pk: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+def reject_signup(kind: str, pk: int, background: BackgroundTasks, db: Session = Depends(get_db),
+                  current_user=Depends(get_current_user)):
     access.require_role(current_user, SUPERADMIN)
     if kind == "customer":
         row = db.query(models.Client).filter(models.Client.client_id == pk).first()
@@ -341,8 +346,11 @@ def reject_signup(kind: str, pk: int, db: Session = Depends(get_db), current_use
         raise HTTPException(404, "Not found")
     if not row:
         raise HTTPException(404, "Not found")
+    newly_rejected = access.status_of(row) != access.REJECTED
     row.status = access.REJECTED
     db.commit()
+    if newly_rejected:
+        notifications.account_rejected(background, row)
     return {"message": "Sign-up rejected"}
 
 

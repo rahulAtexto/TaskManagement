@@ -8,6 +8,7 @@ service never delays or fails the user's action.
 Settings in backend/.env (nothing is sent until the first two are set):
   SENDGRID_API_KEY   SendGrid API key with only the "Mail Send" permission
   EMAIL_FROM         sender on the domain verified in SendGrid, e.g. notify@tionixone.com
+  ADMIN_EMAIL        who hears about new sign-ups (default: the email of every Super Admin account)
   APP_URL            link used in the emails (default https://tionixone.com)
 """
 import html
@@ -17,6 +18,8 @@ import os
 import time
 import urllib.error
 import urllib.request
+
+from sqlalchemy import func
 
 import access
 import models
@@ -30,7 +33,7 @@ RETRY_WAIT_S = 2
 TIMEOUT_S = 10
 
 
-# ───────────────────────── the five emails ─────────────────────────
+# ───────────────────────── the emails ─────────────────────────
 def task_assigned(background, db, task):
     """New task, or a task moved to another engineer -> the engineer."""
     _queue(background, "assigned", lambda: (
@@ -74,9 +77,41 @@ def task_approved(background, db, task):
 def account_approved(background, account):
     """Sign-up approved -> the new customer or engineer."""
     _queue(background, "account-approved", lambda: (
-        [(getattr(account, "name", None) or getattr(account, "client_name", None), account.email)],
+        [(_account_name(account), account.email)],
         "Your Tionix account is approved",
         ["Your account has been approved. You can now sign in."],
+    ))
+
+
+def signup_received(background, db, account):
+    """New sign-up -> a confirmation to that person, and an alert to the Super Admin."""
+    # Anyone can type any address on the public form, so the confirmation
+    # repeats nothing they typed. Otherwise it could be used to send spam.
+    _queue(background, "signup-received", lambda: (
+        [(None, account.email)],
+        "We received your Tionix sign-up",
+        ["Thank you for signing up. Your account is waiting for approval.",
+         "We will email you when it has been reviewed.",
+         "If you did not sign up, you can ignore this email."],
+    ))
+    kind = "customer" if isinstance(account, models.Client) else "engineer"
+    mobile = getattr(account, "mobile", None) or getattr(account, "mobile_number", None)
+    _queue(background, "signup-alert", lambda: (
+        _super_admins(db),
+        f"New {kind} sign-up waiting for approval",
+        [f"A new {kind} has signed up and is waiting for your approval.",
+         f"Name: {_account_name(account)}\nEmail: {account.email}\nMobile: {mobile or '-'}",
+         "Open Menu > Sign-up approvals to approve or reject it."],
+    ))
+
+
+def account_rejected(background, account):
+    """Sign-up rejected -> that customer or engineer."""
+    _queue(background, "account-rejected", lambda: (
+        [(_account_name(account), account.email)],
+        "Your Tionix sign-up was not approved",
+        ["Thank you for your interest. We are not able to approve your sign-up at this time.",
+         "If you think this is a mistake, please contact us."],
     ))
 
 
@@ -84,6 +119,19 @@ def account_approved(background, account):
 def _settings():
     key, sender = (os.getenv(n, "").strip() for n in ("SENDGRID_API_KEY", "EMAIL_FROM"))
     return (key, sender) if key and sender else None
+
+
+def _account_name(account):
+    return account.client_name if isinstance(account, models.Client) else account.name
+
+
+def _super_admins(db):
+    admin_email = os.getenv("ADMIN_EMAIL", "").strip()
+    if admin_email:
+        return [(None, admin_email)]
+    ids = db.query(models.User.id).filter(
+        func.lower(models.User.user_type).in_([access.SUPERADMIN, "admin"])).all()
+    return _staff(db, *(i for i, in ids))
 
 
 def _staff(db, *user_ids):

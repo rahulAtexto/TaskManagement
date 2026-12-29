@@ -13,6 +13,7 @@ os.environ.setdefault("DATABASE_URL", "postgresql://test:test@localhost/unused")
 
 from fastapi import BackgroundTasks  # noqa: E402
 
+import models  # noqa: E402
 import notifications  # noqa: E402
 
 
@@ -47,7 +48,7 @@ class NotificationTests(unittest.TestCase):
     def send(self, account=None):
         background = BackgroundTasks()
         notifications.account_approved(
-            background, account or SimpleNamespace(name="A <b>", email="a@example.com"))
+            background, account or models.User(name="A <b>", email="a@example.com"))
         for task in background.tasks:
             task.func(*task.args, **task.kwargs)
 
@@ -80,10 +81,22 @@ class NotificationTests(unittest.TestCase):
         self.assertEqual(urlopen.call_count, 1)
 
     def test_nothing_is_sent_without_settings_or_address(self):
-        self.send(SimpleNamespace(name="A", email=None))
+        self.send(models.User(name="A", email=None))
         with mock.patch.dict(os.environ, {"SENDGRID_API_KEY": ""}):
             self.send()
         self.assertEqual(self.requests, [])
+
+    def test_signup_confirmation_repeats_nothing_from_the_public_form(self):
+        background = BackgroundTasks()
+        with mock.patch.dict(os.environ, {"ADMIN_EMAIL": "admin@example.com"}):
+            notifications.signup_received(background, None, models.Client(
+                client_name="Buy at spam.example", email="c@example.com", mobile="1"))
+        for task in background.tasks:
+            task.func(*task.args, **task.kwargs)
+        sent = {b["personalizations"][0]["to"][0]["email"]: json.dumps(b) for _, _, b in self.requests}
+        self.assertEqual(set(sent), {"c@example.com", "admin@example.com"})
+        self.assertNotIn("spam.example", sent["c@example.com"])
+        self.assertIn("spam.example", sent["admin@example.com"])
 
     def test_unexpected_errors_never_reach_the_caller(self):
         with self.assertLogs("uvicorn.error", "ERROR"):
