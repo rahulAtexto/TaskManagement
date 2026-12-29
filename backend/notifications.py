@@ -26,7 +26,8 @@ import models
 
 log = logging.getLogger("uvicorn.error")
 
-SENDGRID_URL = "https://api.sendgrid.com/v3/mail/send"
+# SENDGRID_API_URL is only for tests (a fake server); normally SendGrid itself
+SENDGRID_URL = os.getenv("SENDGRID_API_URL", "").strip() or "https://api.sendgrid.com/v3/mail/send"
 SENDER_NAME = "Tionix"
 ATTEMPTS = 3
 RETRY_WAIT_S = 2
@@ -113,6 +114,61 @@ def account_rejected(background, account):
         ["Thank you for your interest. We are not able to approve your sign-up at this time.",
          "If you think this is a mistake, please contact us."],
     ))
+
+
+def project_on_hold(background, db, project):
+    """Deadline passed on a project set to stop -> the customer, its member and the Super Admin."""
+    when = project.deadline.strftime("%d %b %Y")
+    _queue(background, "on-hold-customer", lambda: (
+        _customer(db, project.client_id),
+        f"Project {project.project_id}: deadline passed, work on hold",
+        [f"The deadline of your project {project.project_id} was {when}.",
+         "The work is now on hold. To continue, please sign in and choose a new deadline "
+         "(Project List > Extend deadline)."],
+    ))
+    _queue(background, "on-hold-staff", lambda: (
+        _staff(db, project.member_id) + _super_admins(db),
+        f"On hold: project {project.project_id} (deadline {when} passed)",
+        [f"The customer's deadline for project {project.project_id} passed on {when}.",
+         "The project is on hold: no work can be done until the customer or the Super Admin "
+         "sets a new deadline. Running time limits were paused."],
+    ))
+
+
+def project_released(background, db, project, by_customer):
+    """A new deadline was set on a project on hold -> the member and the Super Admin (and the
+    customer when Tionix set it)."""
+    when = project.deadline.strftime("%d %b %Y")
+    who = "The customer" if by_customer else "Tionix"
+    why = (f"{who} set a new deadline for project {project.project_id}: {when}."
+           if project.hold_on_deadline else
+           f"Tionix switched off the deadline hold for project {project.project_id}.")
+    _queue(background, "released-staff", lambda: (
+        _staff(db, project.member_id) + _super_admins(db),
+        f"Work can continue: project {project.project_id}",
+        [why,
+         "The project is no longer on hold. Press Start in Manage Task to continue."],
+    ))
+    if not by_customer:
+        _queue(background, "released-customer", lambda: (
+            _customer(db, project.client_id),
+            f"Project {project.project_id}: new deadline {when}",
+            [f"The deadline of your project {project.project_id} is now {when}. The work continues."],
+        ))
+
+
+class RunNow:
+    """Stands in for FastAPI's background tasks outside a request (the deadline check)."""
+
+    def add_task(self, fn, *args, **kwargs):
+        fn(*args, **kwargs)
+
+
+def _customer(db, client_id):
+    c = db.query(models.Client).filter(models.Client.client_id == client_id).first() if client_id else None
+    if not c or getattr(c, "deleted", False) or access.status_of(c) != access.ACTIVE:
+        return []
+    return [(c.client_name, c.email)]
 
 
 # ───────────────────────── sending ─────────────────────────

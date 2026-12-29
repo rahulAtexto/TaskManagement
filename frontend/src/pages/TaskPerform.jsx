@@ -1110,7 +1110,7 @@ import React, { useState, useEffect } from "react";
 import axios from "axios";
 import { useParams, useNavigate } from "react-router-dom";
 import { sendLocation, useLocationPings } from "../utils/location";
-import { TimerBadge, CustomerDeadline, WorkStatusBadge } from "../components/TaskTimer";
+import { TimerBadge, CustomerDeadline, WorkStatusBadge, OnHoldBanner } from "../components/TaskTimer";
 import { DocumentsButton } from "../components/DocumentsModal";
 import { formatHours } from "../utils/duration";
 
@@ -1369,9 +1369,10 @@ const PerformTask = () => {
                 <div className="flex flex-wrap items-center gap-3 mt-3">
                   <WorkStatusBadge status={workStatus} />
                   <TimerBadge timer={overview.timer} />
-                  <CustomerDeadline date={overview.customer_deadline} was={overview.customer_deadline_was} />
+                  <CustomerDeadline date={overview.customer_deadline} was={overview.customer_deadline_was} onHold={!!overview.on_hold} />
                 </div>
               )}
+              {overview?.on_hold && <div className="mt-4"><OnHoldBanner hold={overview.on_hold} /></div>}
               {/* documents for the work: the project's files and the member's files for this task */}
               {overview && (overview.documents?.length > 0 || overview.task_documents?.length > 0) && (
                 <div className="mt-4 bg-blue-50 border border-blue-200 rounded-xl p-4">

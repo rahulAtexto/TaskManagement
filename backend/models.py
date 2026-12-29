@@ -184,6 +184,12 @@ class Project(Base):
     deadline_original = Column(Date, nullable=True)
     deadline_extended_at = Column(DateTime, nullable=True)
 
+    # Super Admin setting: when the deadline passes, the work stops until the
+    # customer or the Super Admin sets a later deadline (see task_logic.hold_state)
+    hold_on_deadline = Column(Boolean, nullable=False, default=False, server_default="false")
+    # when the hold emails went out (cleared when the project is released)
+    on_hold_since = Column(DateTime, nullable=True)
+
 class ClientContactPerson(Base):
     __tablename__ = "ClientContactPerson"
 

@@ -1215,6 +1215,11 @@ function ProjectList() {
                         </td>
                         <td className="px-6 py-4 text-gray-600 min-w-[220px]">
                           <div>{showDate(project.deadline)}</div>
+                          {project.on_hold && (
+                            <div className="mt-1 rounded-lg bg-red-50 border border-red-200 px-2 py-1 text-xs text-red-700" data-testid="customer-on-hold">
+                              <span className="font-semibold">On hold: deadline passed.</span> Work continues once you set a new deadline.
+                            </div>
+                          )}
                           {project.deadline_was && (
                             <div className="text-xs font-semibold text-amber-700">
                               Extended (was {showDate(project.deadline_was)})
@@ -1247,9 +1252,11 @@ function ProjectList() {
                             ) : (
                               <button
                                 onClick={() => openExtend(project)}
-                                className="mt-2 px-3 py-1 text-xs font-medium rounded-lg border border-blue-300 text-blue-700 hover:bg-blue-50"
+                                className={project.on_hold
+                                  ? "mt-2 px-3 py-1 text-xs font-semibold rounded-lg bg-red-600 text-white hover:bg-red-700"
+                                  : "mt-2 px-3 py-1 text-xs font-medium rounded-lg border border-blue-300 text-blue-700 hover:bg-blue-50"}
                               >
-                                Extend deadline
+                                {project.on_hold ? "Set a new deadline" : "Extend deadline"}
                               </button>
                             )
                           )}
@@ -1273,7 +1280,9 @@ function ProjectList() {
                             emptyText={project.is_completed ? "No documents" : "Available after approval"} />
                         </td>
                         <td className="px-4 py-4 whitespace-nowrap">
-                          <ProjectStatusBadge status={project.status} />
+                          {project.on_hold
+                            ? <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-red-100 text-red-700">On hold</span>
+                            : <ProjectStatusBadge status={project.status} />}
                         </td>
                       </tr>
                     ))}

@@ -115,6 +115,8 @@ Emails are sent through Twilio SendGrid when:
 | The Super Admin gives the final approval | The engineer and the member |
 | Someone signs up | That person (confirmation) and the Super Admin (alert) |
 | A sign-up is approved or rejected | That customer or engineer |
+| A project goes on hold because its deadline passed | The customer, the Tionix member and the Super Admin |
+| A project on hold gets a new deadline | The member and the Super Admin (and the customer, when Tionix set the date) |
 
 To turn them on, add these to `backend/.env` and restart the backend (see `backend/.env.example`):
 ```
@@ -126,6 +128,24 @@ ADMIN_EMAIL=<who hears about new sign-ups; leave out to use the email of every S
 email address are skipped. If SendGrid is busy or unreachable an email is tried up to 3 times; failures are written to the backend log.
 
 Tests: `python -m unittest discover tests` in `backend`.
+
+## Deadline hold
+
+In **Create Project** and **Project inbox → Edit**, the Super Admin can tick
+*Put the project on hold when the deadline passes* (off by default).
+
+When the deadline day is over (India time) and the project is not completed:
+- the engineer can't start subtasks, press *I have completed*, upload documents or collect devices;
+- the member can't start a shift, resume the timer or assign/move engineers; running timers are paused;
+- still allowed: finishing a running subtask, returning devices, reviews and approvals, reports;
+- everyone sees **On hold**; *Deadlines & reviews* has an **On hold** filter.
+
+It ends as soon as the customer (Project List → *Set a new deadline*) or the Super Admin
+(*Deadlines & reviews* → *Set new deadline*, or the project's edit form) sets a later date,
+or the Super Admin unticks the setting. The emails above go out once each time.
+
+A background check runs every 5 minutes for the timers and emails. Optional settings:
+`APP_TIMEZONE` (default `Asia/Kolkata`) and `DEADLINE_CHECK_SECONDS` (default 300).
 
 ## English / 中文
 

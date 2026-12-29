@@ -1156,6 +1156,7 @@ import React, { useState, useEffect, useRef } from "react";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
 import { formatHours } from "../utils/duration";
+import { OnHoldBanner } from "../components/TaskTimer";
 
 const BASE_URL = "/api";
 
@@ -1446,6 +1447,9 @@ const dropdownRef = useRef(null);
                 </div>
               );
             })()}
+
+            {/* deadline passed on a project set to stop: no new work */}
+            {task?.on_hold && <OnHoldBanner hold={task.on_hold} />}
 
             {/* Compact Action Buttons */}
             <div className="flex gap-3">

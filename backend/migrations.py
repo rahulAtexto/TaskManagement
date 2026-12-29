@@ -40,6 +40,8 @@ NEW_COLUMNS = {
         "created_by_user_id": "INTEGER",
         "deadline_original": "DATE",
         "deadline_extended_at": "TIMESTAMP",
+        "hold_on_deadline": "BOOLEAN NOT NULL DEFAULT FALSE",
+        "on_hold_since": "TIMESTAMP",
     },
     "task_assignments": {
         "member_id": "INTEGER",

@@ -388,6 +388,57 @@ def customer_deadline(db, project_id):
     return project.deadline.isoformat() if project and project.deadline else None
 
 
+# ───────────────────────── deadline hold ─────────────────────────
+# A project with "hold when the deadline passes" ticked stops once its deadline
+# day is over (in APP_TIMEZONE, default India time) and it is not completed.
+# Engineers and members cannot add work until the customer or the Super Admin
+# sets a later deadline. Reviews, device returns and reports stay open.
+# The state is worked out live, so a new deadline releases it at once.
+def local_today():
+    import os
+    try:
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo(os.getenv("APP_TIMEZONE", "").strip() or "Asia/Kolkata")
+    except Exception:                       # no time-zone data: India time
+        tz = timezone(timedelta(hours=5, minutes=30))
+    return datetime.now(tz).date()
+
+
+def project_by_title(db, project_id):
+    return db.query(models.Project).filter(models.Project.project_id == project_id).first()
+
+
+def hold_state(db, project, tasks=None):
+    """None, or {"deadline": "2026-12-28"} when the project is on hold."""
+    if not project or not getattr(project, "hold_on_deadline", False) or not project.deadline:
+        return None
+    if project.deadline >= local_today():
+        return None
+    if tasks is None:
+        tasks = db.query(models.TaskAssignment).filter(
+            models.TaskAssignment.project_id == project.project_id).all()
+    if tasks and project_status(db, tasks)["is_completed"]:
+        return None
+    return {"deadline": project.deadline.isoformat()}
+
+
+def hold_for(db, project_id):
+    return hold_state(db, project_by_title(db, project_id))
+
+
+HOLD_MESSAGE = ("This project is on hold: the customer's deadline passed on {date}. "
+                "Work can continue once the customer or the Super Admin sets a new deadline.")
+
+
+def ensure_not_on_hold(db, project_id):
+    """Stop an action that adds work to a project on hold."""
+    hold = hold_for(db, project_id)
+    if hold:
+        from fastapi import HTTPException
+        d = datetime.strptime(hold["deadline"], "%Y-%m-%d").strftime("%d %b %Y")
+        raise HTTPException(status_code=409, detail=HOLD_MESSAGE.format(date=d))
+
+
 def customer_deadline_was(db, project_id):
     """The first deadline, when the customer has extended it (else None)."""
     project = db.query(models.Project).filter(models.Project.project_id == project_id).first()

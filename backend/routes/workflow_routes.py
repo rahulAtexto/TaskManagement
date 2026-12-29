@@ -27,6 +27,8 @@ import access
 import models
 import notifications
 import task_logic as tl
+import deadline_hold
+from datetime import date as date_type
 from watermark import add_watermark
 from access import CLIENT, ENGINEER, MEMBER, SUPERADMIN, role_of
 from routes.user_routes import (
@@ -381,6 +383,8 @@ def project_inbox(db: Session = Depends(get_db), current_user=Depends(get_curren
         "member_id": p.member_id, "member_name": members.get(p.member_id),
         "member_assigned_at": p.member_assigned_at,
         "created_by_admin": bool(p.created_by_admin),
+        "hold_on_deadline": bool(p.hold_on_deadline),
+        "on_hold": tl.hold_state(db, p),
     } for p in projects]
 
 
@@ -397,6 +401,8 @@ def _project_form(db, p):
         "client_id": p.client_id, "client_name": client.client_name if client else None,
         "created_by_admin": bool(p.created_by_admin),
         "documents": tl.documents(p.attachments),
+        "hold_on_deadline": bool(p.hold_on_deadline),
+        "on_hold": tl.hold_state(db, p),
     }
 
 
@@ -433,6 +439,8 @@ async def update_project(
     description: Optional[str] = Form(None),
     remove_documents: Optional[str] = Form(None),      # JSON list of stored paths to unlink
     attachments: list[UploadFile] = File([]),
+    hold_on_deadline: Optional[str] = Form(None),      # stop the work when the deadline passes
+    background: BackgroundTasks = None,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
@@ -504,6 +512,8 @@ async def update_project(
     p.project_type = project_type
     p.other_description = other_description if project_type == "other" else None
     p.project_date, p.start_date, p.deadline = pd, sd, dl
+    if hold_on_deadline is not None:                   # older forms don't send it: keep as is
+        p.hold_on_deadline = hold_on_deadline.lower() in ("1", "true", "yes", "on")
     p.no_of_days = max((dl - sd).days + 1, 1)
     try:
         p.total_days_assigned = int(total_days_assigned) if total_days_assigned else None
@@ -519,7 +529,36 @@ async def update_project(
     p.attachments = ",".join(kept) or None
     db.commit()
     db.refresh(p)
+    deadline_hold.release(db, p, background, by_customer=False, user=current_user)
     return {"message": "Project updated", "project": _project_form(db, p)}
+
+
+class NewDeadline(BaseModel):
+    deadline: date_type
+
+
+@router.post("/projects/{project_pk}/deadline")
+def set_project_deadline(project_pk: int, body: NewDeadline, background: BackgroundTasks,
+                         db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    """Super Admin sets a new deadline (e.g. to release a project on hold)."""
+    access.require_role(current_user, SUPERADMIN)
+    p = db.query(models.Project).filter(models.Project.id == project_pk).first()
+    if not p:
+        raise HTTPException(404, "Project not found")
+    if body.deadline < tl.local_today():
+        raise HTTPException(400, "The new deadline cannot be in the past")
+    old = p.deadline
+    p.deadline = body.deadline
+    if p.start_date:
+        p.no_of_days = max((body.deadline - p.start_date).days + 1, 1)
+    for t in db.query(models.TaskAssignment).filter(models.TaskAssignment.project_id == p.project_id):
+        tl.log(db, t, "deadline_changed", current_user,
+               f"{old.isoformat() if old else '-'} -> {body.deadline.isoformat()}")
+    db.commit()
+    db.refresh(p)
+    released = deadline_hold.release(db, p, background, by_customer=False, user=current_user)
+    return {"message": "Deadline saved", "deadline": p.deadline.isoformat(), "released": released,
+            "on_hold": tl.hold_state(db, p)}
 
 
 class MemberAssign(BaseModel):
@@ -603,6 +642,8 @@ def submit_proof(
         raise HTTPException(400, "kind must be collection or return")
     if kind == "collection" and access.stage_of(task) not in ("collection", "proof_rejected"):
         raise HTTPException(400, "Collection proof was already submitted for this task")
+    if kind == "collection":
+        tl.ensure_not_on_hold(db, task.project_id)        # returning devices stays allowed
     # Several devices: model number, IMEI and photo for each; selfie, signature
     # and location are shared by all of them.
     photos = [f for f in (device_photo or []) if f and f.filename]
@@ -929,6 +970,8 @@ def _task_summary(db, task, names=None):
         "stage": access.stage_of(task),
         "customer_deadline": tl.customer_deadline(db, task.project_id),
         "customer_deadline_was": tl.customer_deadline_was(db, task.project_id),
+        "on_hold": tl.hold_for(db, task.project_id),   # deadline passed, work stopped
+        "project_pk": getattr(tl.project_by_title(db, task.project_id), "id", None),
         "timer": tl.timer_info(task),
         "work_status": tl.work_status(db, task, prog),
         "completion_status": task.completion_status,
@@ -1000,6 +1043,9 @@ def task_timer(task_id: int, body: TimerAction, db: Session = Depends(get_db),
     task = access.get_assignment(db, current_user, task_id)
     if tl.progress(db, task)["is_completed"]:
         raise HTTPException(400, "This task is already completed")
+    on_hold = tl.hold_for(db, task.project_id)
+    if on_hold and body.action == "resume":
+        tl.ensure_not_on_hold(db, task.project_id)
 
     def delta():
         try:
@@ -1009,7 +1055,7 @@ def task_timer(task_id: int, body: TimerAction, db: Session = Depends(get_db),
 
     now = datetime.utcnow()
     act = body.action
-    live = tl.timer_can_run(db, task)
+    live = tl.timer_can_run(db, task) and not on_hold    # on hold: the time limit does not count
     if act == "start":
         d = delta()
         tl.start_timer(task, d, running=live)
@@ -1079,6 +1125,7 @@ def complete_task(task_id: int, body: CompleteBody, background: BackgroundTasks,
     task = access.get_assignment(db, current_user, task_id)
     if task.completion_status in tl.IN_REVIEW:
         raise HTTPException(400, "Already sent for review")
+    tl.ensure_not_on_hold(db, task.project_id)
     prog = tl.progress(db, task)
     if prog["is_completed"]:
         raise HTTPException(400, "This task is already completed")
@@ -1269,6 +1316,7 @@ def upload_task_documents(task_id: int, files: List[UploadFile] = File(...),
     """The engineer adds files to his work (PDF, Word, Excel, CSV, JPG, PNG; 8 MB each).
     Earlier files are kept. Not while the task is being reviewed or once completed."""
     task = access.get_assignment(db, current_user, task_id, roles=(ENGINEER,))
+    tl.ensure_not_on_hold(db, task.project_id)
     if task.completion_status in tl.IN_REVIEW:
         raise HTTPException(400, "The task is being reviewed. Cancel 'I have completed' to add files.")
     if tl.progress(db, task)["is_completed"]:
@@ -1394,6 +1442,7 @@ def reassign_task(task_id: int, body: TaskReassign, background: BackgroundTasks,
     task = access.get_assignment(db, current_user, task_id)
     if task.completion_status in tl.IN_REVIEW + (tl.ACCEPTED,):
         raise HTTPException(400, "This task is already completed, so it can't be moved")
+    tl.ensure_not_on_hold(db, task.project_id)
     if tl.subtask_begun(db, task.id):
         raise HTTPException(400, f"{task.engineer_name or 'The engineer'} has already started this task, "
                                  "so it stays with them. Only tasks that have not started can be moved.")

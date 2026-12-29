@@ -69,4 +69,7 @@ app.include_router(user_routes.router)
 from routes import workflow_routes
 app.include_router(workflow_routes.router)
 
+import deadline_hold          # puts projects on hold when their deadline passes
+deadline_hold.start()
+
 

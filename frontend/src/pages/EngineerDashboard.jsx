@@ -388,7 +388,7 @@ const EngineerDashboard = () => {
                         <TimerBadge timer={task.timer} />
                       </div>
                       <div>
-                        <CustomerDeadline date={task.customer_deadline} was={task.customer_deadline_was} />
+                        <CustomerDeadline date={task.customer_deadline} was={task.customer_deadline_was} onHold={!!task.on_hold} />
                       </div>
                       {task.total_subtasks > 0 && (
                         <div className="flex justify-between">
