@@ -105,7 +105,7 @@ Proof photos, selfies, signatures and ID proofs are saved in the private folder 
 
 ## Automatic emails
 
-Emails are sent through the Texto email app when:
+Emails are sent through Twilio SendGrid when:
 
 | When | Who gets it |
 |---|---|
@@ -117,12 +117,11 @@ Emails are sent through the Texto email app when:
 
 To turn them on, add these to `backend/.env` and restart the backend (see `backend/.env.example`):
 ```
-EMAIL_API_URL=https://<address of the email app>
-EMAIL_API_KEY=<LIVE API key with permission to send>
+SENDGRID_API_KEY=<SendGrid API key with only the "Mail Send" permission>
 EMAIL_FROM=notify@tionixone.com
 ```
-While any of the three is missing, no email is sent and everything else works as usual. People without an
-email address are skipped. A failed email is tried 3 times, then written to the backend log.
+`EMAIL_FROM` must be on a domain verified in SendGrid. While either setting is missing, no email is sent and everything else works as usual. People without an
+email address are skipped. If SendGrid is busy or unreachable an email is tried up to 3 times; failures are written to the backend log.
 
 Tests: `python -m unittest discover tests` in `backend`.
 

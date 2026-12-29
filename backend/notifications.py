@@ -1,15 +1,14 @@
 """
-Automatic emails, sent through the Texto email app (POST /api/v1/emails).
+Automatic emails, sent through Twilio SendGrid.
 
 An endpoint saves its change first, then calls one of the functions below. They
 only queue the email: it goes out after the response, so a slow or broken email
-app never delays or fails the user's action.
+service never delays or fails the user's action.
 
-Settings in backend/.env (nothing is sent until the first three are set):
-  EMAIL_API_URL   address of the email app, e.g. https://email-api.example.com
-  EMAIL_API_KEY   LIVE API key with the email:send scope
-  EMAIL_FROM      verified sender, e.g. notify@tionixone.com
-  APP_URL         link used in the emails (default https://tionixone.com)
+Settings in backend/.env (nothing is sent until the first two are set):
+  SENDGRID_API_KEY   SendGrid API key with only the "Mail Send" permission
+  EMAIL_FROM         sender on the domain verified in SendGrid, e.g. notify@tionixone.com
+  APP_URL            link used in the emails (default https://tionixone.com)
 """
 import html
 import json
@@ -18,13 +17,14 @@ import os
 import time
 import urllib.error
 import urllib.request
-import uuid
 
 import access
 import models
 
 log = logging.getLogger("uvicorn.error")
 
+SENDGRID_URL = "https://api.sendgrid.com/v3/mail/send"
+SENDER_NAME = "Tionix"
 ATTEMPTS = 3
 RETRY_WAIT_S = 2
 TIMEOUT_S = 10
@@ -82,8 +82,8 @@ def account_approved(background, account):
 
 # ───────────────────────── sending ─────────────────────────
 def _settings():
-    url, key, sender = (os.getenv(n, "").strip() for n in ("EMAIL_API_URL", "EMAIL_API_KEY", "EMAIL_FROM"))
-    return (url.rstrip("/") + "/api/v1/emails", key, sender) if url and key and sender else None
+    key, sender = (os.getenv(n, "").strip() for n in ("SENDGRID_API_KEY", "EMAIL_FROM"))
+    return (key, sender) if key and sender else None
 
 
 def _staff(db, *user_ids):
@@ -109,9 +109,7 @@ def _queue(background, event, build):
             if not email or email.lower() in seen:
                 continue
             seen.add(email.lower())
-            # The same key on every retry, so the email app never sends it twice
-            key = f"taskmanagement-{event}-{uuid.uuid4()}"
-            background.add_task(_send, settings, event, key, _message(settings[2], email, name, subject, lines))
+            background.add_task(_send, settings[0], event, _message(settings[1], email, name, subject, lines))
     except Exception:
         log.exception("Email %s could not be prepared", event)
 
@@ -122,42 +120,32 @@ def _message(sender, email, name, subject, lines):
     body = "".join("<p>" + html.escape(x).replace("\n", "<br>") + "</p>" for x in lines)
     link = html.escape(app_url)
     return {
-        "from": sender,
-        "to": [email],
+        "personalizations": [{"to": [{"email": email}]}],
+        "from": {"email": sender, "name": SENDER_NAME},
         "subject": " ".join(subject.split())[:200],
-        "text": "\n\n".join(lines + [app_url]),
-        "html": f'{body}<p><a href="{link}">Open Tionix</a></p>',
+        "content": [        # SendGrid wants plain text first
+            {"type": "text/plain", "value": "\n\n".join(lines + [app_url])},
+            {"type": "text/html", "value": f'{body}<p><a href="{link}">Open Tionix</a></p>'},
+        ],
+        "tracking_settings": {"click_tracking": {"enable": False}, "open_tracking": {"enable": False}},
     }
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """A redirected POST would become a GET and look successful without sending."""
-
-    def redirect_request(self, *args, **kwargs):
-        return None
-
-
-_opener = urllib.request.build_opener(_NoRedirect)
-
-
-def _send(settings, event, key, message):
-    url, api_key, _ = settings
+def _send(api_key, event, message):
     for attempt in range(1, ATTEMPTS + 1):
         try:
-            request = urllib.request.Request(url, data=json.dumps(message).encode(), method="POST", headers={
+            request = urllib.request.Request(SENDGRID_URL, data=json.dumps(message).encode(), method="POST", headers={
                 "Content-Type": "application/json",
-                "X-Api-Key": api_key,
-                "Idempotency-Key": key,
-                "User-Agent": "TaskManagement/1.0",
+                "Authorization": f"Bearer {api_key}",
             })
-            with _opener.open(request, timeout=TIMEOUT_S):
+            with urllib.request.urlopen(request, timeout=TIMEOUT_S):
                 return
         except urllib.error.HTTPError as e:
             problem = f"HTTP {e.code} {e.read(300).decode(errors='replace')}"
             retry = e.code == 429 or e.code >= 500
-        except OSError as e:                # not reachable, timeout ...
+        except urllib.error.URLError as e:  # could not connect, so nothing was sent
             problem, retry = repr(e), True
-        except Exception as e:              # e.g. a wrong EMAIL_API_URL
+        except Exception as e:              # e.g. no answer in time: it may have been sent, so no retry
             problem, retry = repr(e), False
         if not retry:
             break

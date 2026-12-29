@@ -1,4 +1,4 @@
-"""Sending rules of notifications.py, against a small fake email app. No database needed."""
+"""Sending rules of notifications.py, against a small fake SendGrid. No database needed."""
 import json
 import os
 import sys
@@ -25,12 +25,8 @@ class NotificationTests(unittest.TestCase):
             def do_POST(self):
                 body = self.rfile.read(int(self.headers["Content-Length"]))
                 test.requests.append((self.path, dict(self.headers), json.loads(body)))
-                self.send_response(test.replies.pop(0) if test.replies else 200)
-                self.send_header("Location", "/elsewhere")
+                self.send_response(test.replies.pop(0) if test.replies else 202)
                 self.end_headers()
-
-            def do_GET(self):
-                test.fail("redirect was followed")
 
             def log_message(self, *args):
                 pass
@@ -41,8 +37,8 @@ class NotificationTests(unittest.TestCase):
         self.addCleanup(self.server.shutdown)
         for patch in (
             mock.patch.dict(os.environ, {
-                "EMAIL_API_URL": f"http://127.0.0.1:{self.server.server_port}/",
-                "EMAIL_API_KEY": "secret-key", "EMAIL_FROM": "notify@tionixone.com"}),
+                "SENDGRID_API_KEY": "secret-key", "EMAIL_FROM": "notify@tionixone.com"}),
+            mock.patch.object(notifications, "SENDGRID_URL", f"http://127.0.0.1:{self.server.server_port}/v3/mail/send"),
             mock.patch.object(notifications, "RETRY_WAIT_S", 0),
         ):
             patch.start()
@@ -55,32 +51,37 @@ class NotificationTests(unittest.TestCase):
         for task in background.tasks:
             task.func(*task.args, **task.kwargs)
 
-    def test_request_matches_the_email_app(self):
+    def test_request_matches_sendgrid(self):
         self.send()
         (path, headers, body), = self.requests
-        self.assertEqual(path, "/api/v1/emails")
-        self.assertEqual(headers["X-Api-Key"], "secret-key")
-        self.assertEqual((body["from"], body["to"]), ("notify@tionixone.com", ["a@example.com"]))
-        self.assertIn("A &lt;b&gt;", body["html"])
+        self.assertEqual(path, "/v3/mail/send")
+        self.assertEqual(headers["Authorization"], "Bearer secret-key")
+        self.assertEqual(body["from"]["email"], "notify@tionixone.com")
+        self.assertEqual(body["personalizations"], [{"to": [{"email": "a@example.com"}]}])
+        self.assertEqual([c["type"] for c in body["content"]], ["text/plain", "text/html"])
+        self.assertIn("A &lt;b&gt;", body["content"][1]["value"])
 
-    def test_retry_keeps_the_same_key(self):
-        self.replies = [503, 429, 200]
+    def test_retries_when_sendgrid_is_busy(self):
+        self.replies = [503, 429, 202]
         self.send()
         self.assertEqual(len(self.requests), 3)
-        self.assertEqual(len({h["Idempotency-Key"] for _, h, _ in self.requests}), 1)
 
-    def test_rejections_and_redirects_are_logged_once_without_the_key(self):
-        for code in (403, 302):
-            self.requests.clear()
-            self.replies = [code]
-            with self.assertLogs("uvicorn.error", "ERROR") as logs:
-                self.send()
-            self.assertEqual(len(self.requests), 1)
-            self.assertNotIn("secret-key", " ".join(logs.output))
+    def test_rejection_is_logged_once_without_the_key(self):
+        self.replies = [403]
+        with self.assertLogs("uvicorn.error", "ERROR") as logs:
+            self.send()
+        self.assertEqual(len(self.requests), 1)
+        self.assertNotIn("secret-key", " ".join(logs.output))
+
+    def test_no_retry_when_the_answer_is_late(self):
+        with mock.patch.object(notifications.urllib.request, "urlopen", side_effect=TimeoutError) as urlopen, \
+                self.assertLogs("uvicorn.error", "ERROR"):
+            self.send()
+        self.assertEqual(urlopen.call_count, 1)
 
     def test_nothing_is_sent_without_settings_or_address(self):
         self.send(SimpleNamespace(name="A", email=None))
-        with mock.patch.dict(os.environ, {"EMAIL_API_KEY": ""}):
+        with mock.patch.dict(os.environ, {"SENDGRID_API_KEY": ""}):
             self.send()
         self.assertEqual(self.requests, [])
 
