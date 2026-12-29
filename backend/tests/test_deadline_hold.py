@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+os.environ.setdefault("DATABASE_URL", "postgresql://test:test@localhost/unused")
 
 import task_logic as tl  # noqa: E402
 

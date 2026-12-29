@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 import access
 import models
 import notifications
+import reminders
 import task_logic as tl
 import deadline_hold
 from datetime import date as date_type
@@ -502,7 +503,8 @@ async def update_project(
         # tasks point at the project by its title
         db.query(models.TaskAssignment).filter(models.TaskAssignment.project_id == old_title).update(
             {models.TaskAssignment.project_id: title}, synchronize_session=False)
-    if p.deadline != dl:
+    deadline_moved = p.deadline != dl
+    if deadline_moved:
         # the customer's "extended" note is about the customer's own change
         if p.deadline_original and p.deadline_original == dl:
             p.deadline_original = None
@@ -529,7 +531,9 @@ async def update_project(
     p.attachments = ",".join(kept) or None
     db.commit()
     db.refresh(p)
-    deadline_hold.release(db, p, background, by_customer=False, user=current_user)
+    released = deadline_hold.release(db, p, background, by_customer=False, user=current_user)
+    if deadline_moved:
+        notifications.deadline_changed(background, db, p, tl.working_tasks(db, p), released)
     return {"message": "Project updated", "project": _project_form(db, p)}
 
 
@@ -557,6 +561,8 @@ def set_project_deadline(project_pk: int, body: NewDeadline, background: Backgro
     db.commit()
     db.refresh(p)
     released = deadline_hold.release(db, p, background, by_customer=False, user=current_user)
+    if p.deadline != old:
+        notifications.deadline_changed(background, db, p, tl.working_tasks(db, p), released)
     return {"message": "Deadline saved", "deadline": p.deadline.isoformat(), "released": released,
             "on_hold": tl.hold_state(db, p)}
 
@@ -566,7 +572,7 @@ class MemberAssign(BaseModel):
 
 
 @router.post("/projects/{project_pk}/member")
-def assign_project_member(project_pk: int, body: MemberAssign, db: Session = Depends(get_db),
+def assign_project_member(project_pk: int, body: MemberAssign, background: BackgroundTasks, db: Session = Depends(get_db),
                           current_user=Depends(get_current_user)):
     access.require_role(current_user, SUPERADMIN)
     project = db.query(models.Project).filter(models.Project.id == project_pk).first()
@@ -575,6 +581,7 @@ def assign_project_member(project_pk: int, body: MemberAssign, db: Session = Dep
     member = db.query(models.User).filter(models.User.id == body.member_id).first()
     if not member or role_of(member) != MEMBER or access.status_of(member) != access.ACTIVE:
         raise HTTPException(400, "Please choose a valid Tionix member")
+    changed = project.member_id != member.id
     project.member_id = member.id
     project.member_assigned_at = datetime.utcnow()
     # assignments already made on this project move with it
@@ -582,6 +589,8 @@ def assign_project_member(project_pk: int, body: MemberAssign, db: Session = Dep
         models.TaskAssignment.project_id == project.project_id
     ).update({models.TaskAssignment.member_id: member.id}, synchronize_session=False)
     db.commit()
+    if changed:
+        notifications.project_given(background, db, project)
     return {"message": "Project given to member", "member_id": member.id}
 
 
@@ -720,6 +729,8 @@ def submit_proof(
     if ret is not None:
         from routes import return_routes
         return_routes.return_proof_saved(background, db, ret, proof)
+    else:
+        notifications.proof_submitted(background, db, task)
     return {"message": "Proof submitted. Your member will check it.", "id": proof.id, "stage": task.stage}
 
 
@@ -822,6 +833,7 @@ def review_proof(proof_id: int, body: ProofReview, background: BackgroundTasks, 
     proof.reviewed_by = current_user.id
     proof.reviewed_at = datetime.utcnow()
     db.commit()
+    notifications.proof_reviewed(background, db, task, proof)
     return {"message": "Saved", "stage": access.stage_of(task), "status": proof.status}
 
 
@@ -1077,7 +1089,7 @@ class TimerAction(BaseModel):
 
 
 @router.post("/tasks/{task_id}/timer")
-def task_timer(task_id: int, body: TimerAction, db: Session = Depends(get_db),
+def task_timer(task_id: int, body: TimerAction, background: BackgroundTasks, db: Session = Depends(get_db),
                current_user=Depends(get_current_user)):
     access.require_role(current_user, SUPERADMIN, MEMBER)
     task = access.get_assignment(db, current_user, task_id)
@@ -1138,6 +1150,7 @@ def task_timer(task_id: int, body: TimerAction, db: Session = Depends(get_db),
             tl.start_timer(task, end - now)
             tl.log(db, task, "timer_" + act, current_user, tl._iso(end))
             db.commit()
+            _limit_changed(background, db, task, act)
             return {"message": "Saved", "timer": tl.timer_info(task)}
         if not task.timer_status:
             task.timeline_start = now
@@ -1150,7 +1163,18 @@ def task_timer(task_id: int, body: TimerAction, db: Session = Depends(get_db),
 
     tl.log(db, task, "timer_" + act, current_user, detail)
     db.commit()
+    _limit_changed(background, db, task, act)
     return {"message": "Saved", "timer": tl.timer_info(task)}
+
+
+def _limit_changed(background, db, task, action):
+    """After start / extend / set. The engineer hears about a change of an existing limit."""
+    if action not in ("start", "extend", "set"):
+        return
+    reminders.limit_changed(db, task)
+    if action != "start":
+        left = timedelta(seconds=max(tl.timer_info(task)["remaining_seconds"], 0))
+        notifications.time_changed(background, db, task, tl.describe_delta(left))
 
 
 class CompleteBody(BaseModel):
@@ -1193,7 +1217,7 @@ def complete_task(task_id: int, body: CompleteBody, background: BackgroundTasks,
 
 
 @router.post("/tasks/{task_id}/complete/cancel")
-def cancel_completion(task_id: int, db: Session = Depends(get_db),
+def cancel_completion(task_id: int, background: BackgroundTasks, db: Session = Depends(get_db),
                       current_user=Depends(get_current_user)):
     """The engineer takes back his "I have completed" while the member has not
     reviewed it yet. The task goes back to him (or back to rework)."""
@@ -1209,6 +1233,7 @@ def cancel_completion(task_id: int, db: Session = Depends(get_db),
     task.completed_at = None
     tl.log(db, task, "completion_cancelled", current_user)
     db.commit()
+    notifications.completion_cancelled(background, db, task)
     return {"message": "Completion cancelled. The task is back with you.",
             "work_status": tl.work_status(db, task)}
 
@@ -1309,8 +1334,20 @@ def review_completion(task_id: int, body: CompletionReview, background: Backgrou
         notifications.task_sent_back(background, db, task)
     elif task.completion_status == tl.ACCEPTED:
         notifications.task_approved(background, db, task)
+        _tell_customer_if_done(background, db, task.project_id)
+    elif task.completion_status == tl.MEMBER_APPROVED:
+        notifications.task_member_approved(background, db, task)
     return {"message": msg, "work_status": tl.work_status(db, task),
             "review": tl.review_state(task)}
+
+
+def _tell_customer_if_done(background, db, project_id):
+    projects = db.query(models.Project).filter(models.Project.project_id == project_id).all()
+    if len(projects) != 1:
+        return      # tasks know their project only by title: never tell the wrong customer
+    tasks = db.query(models.TaskAssignment).filter(models.TaskAssignment.project_id == project_id).all()
+    if tl.project_status(db, tasks)["is_completed"]:
+        notifications.project_completed(background, db, projects[0])
 
 
 # ───────────────────────── engineer's documents ─────────────────────────
@@ -1499,6 +1536,7 @@ def reassign_task(task_id: int, body: TaskReassign, background: BackgroundTasks,
         tl.log(db, task, "member_changed", current_user,
                f"{getattr(old_member, 'name', None) or '-'} → {member.name}")
         db.commit()
+        notifications.task_new_member(background, db, task)
         return {"message": f"Task moved to {member.name}", "id": task.id, "moved": "member"}
     new = access.users_query(db, current_user).filter(
         models.User.id == body.engineer_id,
@@ -1512,7 +1550,7 @@ def reassign_task(task_id: int, body: TaskReassign, background: BackgroundTasks,
         raise HTTPException(400, f"{new.name} is still working on project {busy_on}. "
                                  "Choose an engineer who is free.")
     project = db.query(models.Project).filter(models.Project.project_id == task.project_id).first()
-    old_name = task.engineer_name or "engineer"
+    old_name, old_engineer_id = task.engineer_name or "engineer", task.engineer_id
     # The first engineer's open shift ends now (hours count only from subtask times)
     for ex in db.query(models.ProjectExecution).filter(
             models.ProjectExecution.task_assignment_id == task.id,
@@ -1551,5 +1589,8 @@ def reassign_task(task_id: int, body: TaskReassign, background: BackgroundTasks,
         msg += f" (Tionix member: {member.name})"
     db.commit()
     notifications.task_assigned(background, db, task)
+    notifications.task_taken_away(background, db, task, old_engineer_id)
+    if member is not None:
+        notifications.task_new_member(background, db, task)
     return {"message": msg, "id": task.id, "moved": "task"}
 

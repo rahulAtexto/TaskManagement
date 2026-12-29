@@ -115,6 +115,21 @@ Emails are sent through Twilio SendGrid when:
 | The Super Admin gives the final approval | The engineer and the member |
 | Someone signs up | That person (confirmation) and the Super Admin (alert) |
 | A sign-up is approved or rejected | That customer or engineer |
+| Tionix creates an account for someone | That person (login ID, never the password) |
+| A project is created | The customer and the Super Admin |
+| A project is given to a member | That member |
+| A project's deadline is changed | The engineers still working and their member |
+| Every task of a project has the final approval | The customer |
+| A task is moved | Also the engineer who had it / the new member |
+| The device collection proof is submitted | The member |
+| The device proof is approved or rejected | The engineer |
+| The member approves the work | The Super Admin, for the final approval |
+| The engineer takes back *I have completed* | The member |
+| The time limit is extended or set again | The engineer |
+| The deadline is tomorrow (from 9:00) | The engineers still working and their member |
+| The deadline has passed, work not finished (from 9:00) | The same, and the Super Admin (on a project that goes on hold: only the engineers, the others get the hold email) |
+| 2 hours of working time are left | The engineer |
+| The time limit has run out | The engineer and the member |
 | A project goes on hold because its deadline passed | The customer, the Tionix member and the Super Admin |
 | A project on hold gets a new deadline | The member and the Super Admin (and the customer, when Tionix set the date) |
 | The Super Admin unlocks a device return | The engineer (where to send the devices) |
@@ -131,6 +146,10 @@ ADMIN_EMAIL=<who hears about new sign-ups; leave out to use the email of every S
 ```
 `EMAIL_FROM` must be on a domain verified in SendGrid. While either setting is missing, no email is sent and everything else works as usual. People without an
 email address are skipped. If SendGrid is busy or unreachable an email is tried up to 3 times; failures are written to the backend log.
+
+The last four are sent by the background check (`DEADLINE_CHECK_SECONDS`, `APP_TIMEZONE`), so the backend must be
+running. Each goes out once; a new deadline or time limit starts them again. Work waiting for review gets no reminder.
+Customers added by Tionix get their emails at the first contact person with an email address.
 
 Tests: `python -m unittest discover tests` in `backend`.
 

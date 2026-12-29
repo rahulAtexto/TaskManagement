@@ -539,6 +539,15 @@ class LocationPing(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
+class EmailReminder(Base):
+    """One row per reminder email already sent (see reminders.py)."""
+    __tablename__ = "email_reminders"
+
+    id = Column(Integer, primary_key=True)
+    key = Column(String(200), nullable=False, unique=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
 class TaskEvent(Base):
     """History of a task: timer changes, completion, rework."""
     __tablename__ = "task_events"

@@ -223,6 +223,183 @@ def return_dispatched(background, db, ret, client_id, member_id):
         _staff(db, member_id) + _super_admins(db), f"Devices dispatched: project {ret.project_id}", lines))
 
 
+# ───────────────────────── accounts and projects ─────────────────────────
+def account_created(background, db, account):
+    """Tionix made an account for someone -> that person. Never contains the password."""
+    is_client = isinstance(account, models.Client)
+    login = account.username if is_client else account.user_id
+    _queue(background, "account-created", lambda: (
+        _customer(db, account.client_id) if is_client else _staff(db, account.id),
+        "Your Tionix account is ready",
+        ["An account has been created for you.",
+         f"Login ID: {login}",
+         "Please ask your Tionix contact for the password."],
+    ))
+
+
+def project_created(background, db, project):
+    """New project -> the Super Admin, and a confirmation to the customer."""
+    _queue(background, "project-created-customer", lambda: (
+        _customer(db, project.client_id),
+        f"Project created: {project.project_id}",
+        [f"Your project {project.project_id} (service number {project.service}) has been created.",
+         "We will email you when the work is completed."],
+    ))
+    _queue(background, "project-created-admin", lambda: (
+        _super_admins(db),
+        f"New project: {project.project_id}",
+        [f"A new project was created: {project.project_id} (service number {project.service}).",
+         f"Deadline: {_day(project.deadline)}",
+         "Open the Project inbox to give it to a Tionix member."],
+    ))
+
+
+def project_given(background, db, project):
+    """The Super Admin gave a project to a member -> that member."""
+    _queue(background, "project-given", lambda: (
+        _staff(db, project.member_id),
+        f"New project for you: {project.project_id}",
+        [f"You are now responsible for project {project.project_id}.",
+         f"Deadline: {_day(project.deadline)}"],
+    ))
+
+
+def deadline_changed(background, db, project, tasks, released):
+    """The deadline was moved -> the engineers still working and their members.
+    A project released from hold already told its member (project_released)."""
+    _queue(background, "deadline-changed", lambda: (
+        _staff(db, *(t.engineer_id for t in tasks), *([] if released else _members(project, tasks))),
+        f"New deadline: project {project.project_id}",
+        [f"The deadline of project {project.project_id} is now {_day(project.deadline)}."],
+    ))
+
+
+def project_completed(background, db, project):
+    """Every task has the final approval -> the customer."""
+    _queue(background, "project-completed", lambda: (
+        _customer(db, project.client_id),
+        f"Your project is completed: {project.project_id}",
+        [f"All the work on your project {project.project_id} is completed and approved.",
+         "Sign in to see the details and documents."],
+    ))
+
+
+# ───────────────────────── tasks and device proof ─────────────────────────
+def task_taken_away(background, db, task, old_engineer_id):
+    """Task moved to someone else -> the engineer who had it."""
+    _queue(background, "task-taken-away", lambda: (
+        _staff(db, old_engineer_id),
+        f"Task moved: project {task.project_id}",
+        [f"Your task on project {task.project_id} was given to another engineer. "
+         "You don't need to do anything more for it."],
+    ))
+
+
+def task_new_member(background, db, task):
+    """Task moved to another Tionix member -> the new member."""
+    _queue(background, "task-new-member", lambda: (
+        _staff(db, task.member_id),
+        f"New task for you to manage: project {task.project_id}",
+        [f"You now manage the task of {task.engineer_name or 'the engineer'} on project {task.project_id}."],
+    ))
+
+
+def proof_submitted(background, db, task):
+    """Engineer recorded the device collection -> the member."""
+    _queue(background, "proof-submitted", lambda: (
+        _staff(db, task.member_id),
+        f"Device proof to check: project {task.project_id}",
+        [f"{task.engineer_name or 'The engineer'} submitted the device proof for project {task.project_id}.",
+         "Open Device proofs to approve or reject it."],
+    ))
+
+
+def proof_reviewed(background, db, task, proof):
+    """Device proof approved or rejected -> the engineer who recorded it."""
+    if proof.status == "approved":
+        subject, lines = f"Device proof approved: project {task.project_id}", [
+            f"Your device proof for project {task.project_id} was approved."]
+    else:
+        subject, lines = f"Device proof rejected: project {task.project_id}", [
+            f"Your device proof for project {task.project_id} was not accepted.",
+            f"Reason: {proof.review_note}", "Please submit the proof again."]
+    _queue(background, "proof-" + proof.status, lambda: (_staff(db, proof.engineer_id), subject, lines))
+
+
+def task_member_approved(background, db, task):
+    """Member approved the work -> the Super Admin, for the final approval."""
+    _queue(background, "member-approved", lambda: (
+        _super_admins(db),
+        f"Final approval needed: project {task.project_id}",
+        [f"The Tionix member approved the work of {task.engineer_name or 'the engineer'} "
+         f"on project {task.project_id}.",
+         "It is waiting for your final approval in Deadlines & reviews."],
+    ))
+
+
+def completion_cancelled(background, db, task):
+    """Engineer took back "I have completed" -> the member."""
+    _queue(background, "completion-cancelled", lambda: (
+        _staff(db, task.member_id),
+        f"Review no longer needed: project {task.project_id}",
+        [f"{task.engineer_name or 'The engineer'} took back \"I have completed\" for project {task.project_id}. "
+         "You will get a new email when the work is ready."],
+    ))
+
+
+def time_changed(background, db, task, left):
+    """The time limit was extended or set again -> the engineer."""
+    _queue(background, "time-changed", lambda: (
+        _staff(db, task.engineer_id),
+        f"Your time limit changed: project {task.project_id}",
+        [f"Your time limit for project {task.project_id} was changed. You now have {left} of working time left."],
+    ))
+
+
+# ───────────────────────── reminders (sent by reminders.py) ─────────────────────────
+def deadline_tomorrow(background, db, project, tasks):
+    """-> the engineers still working, and their members."""
+    _queue(background, "deadline-tomorrow", lambda: (
+        _staff(db, *(t.engineer_id for t in tasks), *_members(project, tasks)),
+        f"Deadline tomorrow: project {project.project_id}",
+        [f"The deadline of project {project.project_id} is tomorrow, {_day(project.deadline)}. "
+         "The work is not finished yet."],
+    ))
+
+
+def deadline_passed(background, db, project, tasks):
+    """-> the engineers still working, their members and the Super Admin. A project
+    that stops at its deadline already told the last two (project_on_hold)."""
+    hold = project.hold_on_deadline
+    _queue(background, "deadline-passed", lambda: (
+        _staff(db, *(t.engineer_id for t in tasks), *([] if hold else _members(project, tasks)))
+        + ([] if hold else _super_admins(db)),
+        f"Deadline passed: project {project.project_id}",
+        [f"The deadline of project {project.project_id} was {_day(project.deadline)} and the work is not finished."]
+        + (["The project is on hold until a new deadline is set."] if hold else []),
+    ))
+
+
+def time_low(background, db, task, left):
+    """-> the engineer."""
+    _queue(background, "time-low", lambda: (
+        _staff(db, task.engineer_id),
+        f"{left} left: project {task.project_id}",
+        [f"You have about {left} of working time left on project {task.project_id}."],
+    ))
+
+
+def time_out(background, db, task):
+    """-> the engineer and the member."""
+    _queue(background, "time-out", lambda: (
+        _staff(db, task.engineer_id, task.member_id),
+        f"Time limit reached: project {task.project_id}",
+        [f"The time limit of {task.engineer_name or 'the engineer'} on project {task.project_id} has run out "
+         "and the work is not finished.",
+         "The work can continue. The member can give more time in Deadlines & reviews."],
+    ))
+
+
 class RunNow:
     """Stands in for FastAPI's background tasks outside a request (the deadline check)."""
 
@@ -234,13 +411,31 @@ def _customer(db, client_id):
     c = db.query(models.Client).filter(models.Client.client_id == client_id).first() if client_id else None
     if not c or getattr(c, "deleted", False) or access.status_of(c) != access.ACTIVE:
         return []
-    return [(c.client_name, c.email)]
+    if c.email:
+        return [(c.client_name, c.email)]
+    # customers added by Tionix have no email of their own, only their contact persons
+    for person in sorted(c.contacts, key=lambda x: x.contact_id):
+        if (person.email_id or "").strip():
+            return [(person.person_name or c.client_name, person.email_id)]
+    return []
+
+
+def _members(project, tasks):
+    return [project.member_id, *(t.member_id for t in tasks)]
+
+
+def _day(d):
+    return d.strftime("%d %b %Y") if d else "not set"
 
 
 # ───────────────────────── sending ─────────────────────────
 def _settings():
     key, sender = (os.getenv(n, "").strip() for n in ("SENDGRID_API_KEY", "EMAIL_FROM"))
     return (key, sender) if key and sender else None
+
+
+def enabled():
+    return _settings() is not None
 
 
 def _account_name(account):

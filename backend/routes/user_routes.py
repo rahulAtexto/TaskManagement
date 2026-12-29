@@ -24,6 +24,7 @@ import models
 import schemas
 import access
 import notifications
+import reminders
 import task_logic as tl
 from access import role_of, SUPERADMIN, MEMBER, ENGINEER, CLIENT
 from database import SessionLocal
@@ -313,6 +314,7 @@ def validate_member(db: Session, member_id: int):
 @router.post("/users", response_model=schemas.UserOut, status_code=201)
 def create_user(
     user: schemas.UserCreate,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
     _current: models.User = Depends(require_permission("user_add"))
 ):
@@ -367,6 +369,7 @@ def create_user(
 
     db.commit()
     db.refresh(new_user)
+    notifications.account_created(background, db, new_user)
 
     return new_user
 
@@ -456,6 +459,7 @@ def soft_delete_user(
 @router.post("/clients", response_model=schemas.ClientOut, status_code=201)
 def create_client(
     client: schemas.ClientCreate,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
     _current: models.User = Depends(require_permission("client_add"))
 ):
@@ -496,6 +500,7 @@ def create_client(
         db.rollback()
         raise HTTPException(400, "Duplicate value detected (likely username)")
 
+    notifications.account_created(background, db, new_client)
     return new_client
 
 
@@ -668,6 +673,7 @@ from sqlalchemy.orm import Session
 
 @router.post("/projects", status_code=201)
 async def create_project(
+    background: BackgroundTasks,
     project_id: str = Form(...),
     project_type: str = Form(...),
     service: Optional[str] = Form(None),        # typed by the user; empty = automatic
@@ -767,6 +773,7 @@ async def create_project(
         db.add(project)
         db.commit()
         db.refresh(project)
+        notifications.project_created(background, db, project)
 
         return {
             "message": "Project created successfully",
@@ -888,6 +895,7 @@ def extend_project_deadline(
     db.commit()
     import deadline_hold
     released = deadline_hold.release(db, project, background, by_customer=True)
+    notifications.deadline_changed(background, db, project, tl.working_tasks(db, project), released)
     return {
         "released": released,
         "message": "Deadline extended",
@@ -1172,6 +1180,7 @@ async def assign_task(
         if timer_delta is not None:
             tl.log(db, assignment, "timer_start", current_user, tl.describe_delta(timer_delta))
             db.commit()
+            reminders.limit_changed(db, assignment)
 
         # Link Subtasks (by id when the page sends ids, so same-named subtasks stay distinct)
         if subtask_ids:
