@@ -43,6 +43,13 @@ NEW_COLUMNS = {
         "hold_on_deadline": "BOOLEAN NOT NULL DEFAULT FALSE",
         "on_hold_since": "TIMESTAMP",
     },
+    "device_proofs": {
+        "return_id": "INTEGER",
+        "method": "VARCHAR(20)",
+        "courier_company": "VARCHAR(120)",
+        "tracking_number": "VARCHAR(120)",
+        "receiver_name": "VARCHAR(150)",
+    },
     "task_assignments": {
         "member_id": "INTEGER",
         "stage": "VARCHAR(30)",

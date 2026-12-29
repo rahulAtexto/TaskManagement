@@ -131,11 +131,26 @@ export default function CollectDevice() {
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
   const [done, setDone] = useState(false);
+  // device return after completion: the request the Super Admin unlocked, and how the devices go back
+  const returnId = params.get("return");
+  const [ret, setRet] = useState(null);
+  const [delivery, setDelivery] = useState({ method: "", courier_company: "", tracking_number: "", receiver_name: "" });
 
   useEffect(() => {
     axios.get(`/api/tasks/${taskId}/proofs`, authHeaders())
       .then((r) => setInfo(r.data))
       .catch((err) => setError(t(errorText(err))));
+    if (kind === "return" && returnId) {
+      axios.get("/api/device-returns", authHeaders()).then((r) => {
+        const found = (r.data || []).find((x) => String(x.id) === String(returnId));
+        setRet(found || null);
+        // the devices the engineer collected, filled in to save typing
+        if (found?.devices?.length) {
+          setDevices(found.devices.map((d) => ({ ...newDevice(), model_number: d.model_number || "", imei: d.imei || "" })));
+        }
+        if (found) setDelivery((v) => ({ ...v, receiver_name: found.contact_name || "" }));
+      }).catch(() => {});
+    }
     locate();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [taskId]);
@@ -150,7 +165,9 @@ export default function CollectDevice() {
   };
 
   const lastRejected = info?.proofs?.find((p) => p.kind === kind && p.status === "rejected");
-  const canSubmit = kind === "return" || ["collection", "proof_rejected"].includes(info?.stage);
+  const canSubmit = kind === "return"
+    ? (!returnId || !ret || ["requested", "rejected"].includes(ret.status))
+    : ["collection", "proof_rejected"].includes(info?.stage);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -169,9 +186,18 @@ export default function CollectDevice() {
     if (!photos.selfie) return setError(t("Please take the device photo and your selfie"));
     if (!signature) return setError(t("Please ask the person handing over the device to sign"));
     if (!pos) return setError(t("Location is required. Please allow location access."));
+    if (kind === "return") {
+      if (!delivery.method) return setError(t("Please choose courier or by hand"));
+      if (delivery.method === "courier" && !delivery.courier_company.trim()) return setError(t("Please enter the courier company"));
+      if (delivery.method === "hand" && !delivery.receiver_name.trim()) return setError(t("Please enter who receives the devices"));
+    }
 
     const fd = new FormData();
     fd.append("kind", kind);
+    if (kind === "return") {
+      if (returnId) fd.append("return_id", returnId);
+      Object.entries(delivery).forEach(([k, v]) => v && fd.append(k, v.trim()));
+    }
     devices.forEach((d) => {
       fd.append("model_number", d.model_number.trim());
       fd.append("imei", d.imei.replace(/\s/g, ""));
@@ -222,6 +248,20 @@ export default function CollectDevice() {
         )}
       </div>
 
+      {kind === "return" && ret && (
+        <div className="text-sm bg-blue-50 border border-blue-200 text-blue-900 rounded-lg px-4 py-3" data-testid="return-to">
+          <p className="font-semibold">{t("Return the devices to")}</p>
+          <p>{ret.contact_name} · {ret.contact_mobile}</p>
+          <p className="whitespace-pre-line">{ret.return_address}</p>
+          {ret.note && <p className="mt-1 text-blue-800">{t("Note")}: {ret.note}</p>}
+        </div>
+      )}
+      {kind === "return" && ret?.status === "rejected" && ret.review_note && (
+        <div className="text-sm bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-4 py-3">
+          <b>{t("Your last proof was rejected")}:</b> {ret.review_note}
+        </div>
+      )}
+
       {lastRejected && kind === "collection" && info?.stage === "proof_rejected" && (
         <div className="text-sm bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-4 py-3">
           <b>{t("Your last proof was rejected")}:</b> {lastRejected.review_note}
@@ -230,7 +270,7 @@ export default function CollectDevice() {
 
       {info && !canSubmit ? (
         <div className="bg-white rounded-2xl border border-gray-200 p-6 text-sm text-gray-600">
-          {t("Collection proof was already submitted for this task")}
+          {kind === "return" ? t("The return proof was already submitted") : t("Collection proof was already submitted for this task")}
         </div>
       ) : (
         <form onSubmit={submit} className="bg-white rounded-2xl border border-gray-200 p-5 shadow-sm space-y-4">
@@ -285,6 +325,34 @@ export default function CollectDevice() {
                 onChange={(v) => setPhotos((p) => ({ ...p, selfie: v }))} />
             </div>
           </div>
+
+          {kind === "return" && (
+            <div className="space-y-3" data-testid="return-method">
+              <span className="block text-xs font-medium text-gray-600">{t("How are the devices sent back?")}</span>
+              <div className="flex gap-3">
+                {[["courier", t("Via courier")], ["hand", t("By hand")]].map(([v, label]) => (
+                  <label key={v} className={`flex-1 cursor-pointer rounded-lg border px-4 py-3 text-sm font-medium ${
+                    delivery.method === v ? "border-blue-500 bg-blue-50 text-blue-800" : "border-gray-300 text-gray-700"}`}>
+                    <input type="radio" name="method" value={v} className="mr-2" checked={delivery.method === v}
+                      onChange={() => setDelivery({ ...delivery, method: v })} />
+                    {label}
+                  </label>
+                ))}
+              </div>
+              {delivery.method === "courier" && (
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <input className={input} placeholder={t("Courier company")} value={delivery.courier_company}
+                    onChange={(e) => setDelivery({ ...delivery, courier_company: e.target.value })} />
+                  <input className={input} placeholder={t("Tracking number (if you have it)")} value={delivery.tracking_number}
+                    onChange={(e) => setDelivery({ ...delivery, tracking_number: e.target.value })} />
+                </div>
+              )}
+              {delivery.method === "hand" && (
+                <input className={input} placeholder={t("Name of the person receiving the devices")} value={delivery.receiver_name}
+                  onChange={(e) => setDelivery({ ...delivery, receiver_name: e.target.value })} />
+              )}
+            </div>
+          )}
 
           <label className="block">
             <span className="block text-xs font-medium text-gray-600 mb-1">{t("Name of person handing over the device")}</span>

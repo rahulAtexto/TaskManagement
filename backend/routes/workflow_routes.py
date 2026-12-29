@@ -618,6 +618,8 @@ def _proof_out(p: models.DeviceProof, names: dict, devices=None):
         "captured_at": p.captured_at, "status": p.status, "review_note": p.review_note,
         "reviewed_at": p.reviewed_at, "reviewed_by_name": names.get(p.reviewed_by),
         "files": {k: f"/api/proofs/{p.id}/file/{k}" for k in ("device_photo", "selfie", "signature")},
+        "return_id": p.return_id, "method": p.method, "courier_company": p.courier_company,
+        "tracking_number": p.tracking_number, "receiver_name": p.receiver_name,
     }
 
 
@@ -634,12 +636,24 @@ def submit_proof(
     device_photo: List[UploadFile] = File(...),
     selfie: UploadFile = File(...),
     signature: UploadFile = File(...),
+    # return proofs: the unlocked return, and how the devices go back
+    return_id: Optional[int] = Form(None),
+    method: Optional[str] = Form(None),               # courier | hand
+    courier_company: Optional[str] = Form(None),
+    tracking_number: Optional[str] = Form(None),
+    receiver_name: Optional[str] = Form(None),
+    background: BackgroundTasks = None,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
     task = access.get_assignment(db, current_user, task_id, roles=(ENGINEER,))
     if kind not in ("collection", "return"):
         raise HTTPException(400, "kind must be collection or return")
+    ret, delivery = None, {}
+    if kind == "return":
+        from routes import return_routes
+        ret, delivery = return_routes.attach_return_proof(
+            db, task, current_user, return_id, method, courier_company, tracking_number, receiver_name)
     if kind == "collection" and access.stage_of(task) not in ("collection", "proof_rejected"):
         raise HTTPException(400, "Collection proof was already submitted for this task")
     if kind == "collection":
@@ -686,6 +700,8 @@ def submit_proof(
         latitude=latitude, longitude=longitude, accuracy_m=accuracy_m,
         captured_at=datetime.utcnow(),
         status="submitted",
+        return_id=ret.id if ret else None,
+        **delivery,
     )
     db.add(proof)
     db.flush()
@@ -701,6 +717,9 @@ def submit_proof(
         task.stage = "proof_submitted"
     db.commit()
     db.refresh(proof)
+    if ret is not None:
+        from routes import return_routes
+        return_routes.return_proof_saved(background, db, ret, proof)
     return {"message": "Proof submitted. Your member will check it.", "id": proof.id, "stage": task.stage}
 
 
@@ -734,10 +753,22 @@ def pending_proofs(db: Session = Depends(get_db), current_user=Depends(get_curre
         models.TaskAssignment.id.in_([p.assignment_id for p in proofs] or [0])).all()}
     names = {u.id: u.name for u in db.query(models.User).all()}
     devs = _proof_devices(db, proofs)
+    from routes import return_routes
+    rets = {r.id: r for r in db.query(models.DeviceReturn).filter(
+        models.DeviceReturn.id.in_([p.return_id for p in proofs if p.return_id] or [0]))}
     out = []
     for p in proofs:
         row = _proof_out(p, names, devs.get(p.id))
         row["project_id"] = tasks[p.assignment_id].project_id if p.assignment_id in tasks else None
+        ret = rets.get(p.return_id)
+        if ret is not None:
+            stage = return_routes.review_stage(db, ret, current_user)
+            if stage is None:
+                continue                    # e.g. the member already approved: Super Admin's turn
+            row["return"] = {"id": ret.id, "status": ret.status, "my_review": stage,
+                             "return_address": ret.return_address, "contact_name": ret.contact_name,
+                             "contact_mobile": ret.contact_mobile,
+                             "member_reviewed_by_name": names.get(ret.member_reviewed_by)}
         out.append(row)
     return out
 
@@ -750,7 +781,7 @@ class ProofReview(BaseModel):
 
 
 @router.post("/proofs/{proof_id}/review")
-def review_proof(proof_id: int, body: ProofReview, db: Session = Depends(get_db),
+def review_proof(proof_id: int, body: ProofReview, background: BackgroundTasks, db: Session = Depends(get_db),
                  current_user=Depends(get_current_user)):
     access.require_role(current_user, SUPERADMIN, MEMBER)
     proof = db.query(models.DeviceProof).filter(models.DeviceProof.id == proof_id).first()
@@ -759,6 +790,15 @@ def review_proof(proof_id: int, body: ProofReview, db: Session = Depends(get_db)
     task = access.get_assignment(db, current_user, proof.assignment_id)
     if proof.status != "submitted":
         raise HTTPException(400, "This proof was already reviewed")
+    if proof.kind == "return" and proof.return_id:
+        # device return after completion: Tionix member, then the Super Admin
+        from routes import return_routes
+        ret = db.query(models.DeviceReturn).filter(models.DeviceReturn.id == proof.return_id).with_for_update().first()
+        if ret is None or ret.proof_id != proof.id:
+            raise HTTPException(400, "This return proof was replaced by a newer one")
+        ret = return_routes.review_return(db, ret, current_user, body.decision, body.note, background)
+        return {"message": "Saved", "stage": access.stage_of(task), "status": proof.status,
+                "return_status": ret.status}
 
     if body.decision == "approve":
         if proof.kind == "collection":

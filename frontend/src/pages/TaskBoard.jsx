@@ -4,6 +4,7 @@ import { useT, useI18n } from "../i18n";
 import { authHeaders, errorText } from "../utils/auth";
 import { TimerBadge, CustomerDeadline, WorkStatusBadge, secondsLeft } from "../components/TaskTimer";
 import { DocumentsButton } from "../components/DocumentsModal";
+import DeviceReturnsPanel from "../components/DeviceReturnsPanel";
 
 // badge colours for the two approval stages
 const STAGE_BADGE = {
@@ -216,6 +217,8 @@ export default function TaskBoard() {
           {t("Customer deadlines, the engineer's time limit, and tasks waiting for your check.")}
         </p>
       </div>
+
+      <DeviceReturnsPanel isSuper={isSuper} />
 
       <div className="flex flex-wrap items-center gap-2">
         {tabs.map(([k, label]) => (

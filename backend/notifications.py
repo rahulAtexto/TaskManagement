@@ -157,6 +157,72 @@ def project_released(background, db, project, by_customer):
         ))
 
 
+# ───────────────────────── device return ─────────────────────────
+def return_requested(background, db, ret):
+    """Super Admin unlocked the return -> the engineer."""
+    _queue(background, "return-requested", lambda: (
+        _staff(db, ret.engineer_id),
+        f"Please return the devices: project {ret.project_id}",
+        [f"The work on project {ret.project_id} is completed. Please return the devices you collected.",
+         f"Return to: {ret.contact_name}, {ret.contact_mobile}\n{ret.return_address}"]
+        + ([f"Note: {ret.note}"] if ret.note else [])
+        + ["Sign in and press Return devices on your dashboard to record the return proof."],
+    ))
+
+
+def return_submitted(background, db, ret, member_id):
+    """Engineer recorded the return proof -> the Tionix member (and the Super Admin)."""
+    _queue(background, "return-submitted", lambda: (
+        _staff(db, member_id) + _super_admins(db),
+        f"Device return to check: project {ret.project_id}",
+        [f"The engineer recorded the device return for project {ret.project_id}.",
+         "Open Device proofs to check and approve it."],
+    ))
+
+
+def return_member_approved(background, db, ret):
+    """Tionix member approved the return -> the Super Admin."""
+    _queue(background, "return-member-approved", lambda: (
+        _super_admins(db),
+        f"Device return waiting for final approval: project {ret.project_id}",
+        [f"The Tionix member approved the device return for project {ret.project_id}.",
+         "It is waiting for your final approval in Device proofs."],
+    ))
+
+
+def return_rejected(background, db, ret):
+    """Return proof rejected -> the engineer."""
+    _queue(background, "return-rejected", lambda: (
+        _staff(db, ret.engineer_id),
+        f"Device return needs correction: project {ret.project_id}",
+        [f"Your device return proof for project {ret.project_id} was not accepted.",
+         f"Reason: {ret.review_note}",
+         "Please record the return proof again."],
+    ))
+
+
+def return_approved(background, db, ret):
+    """Final approval -> the engineer: ready to dispatch."""
+    _queue(background, "return-approved", lambda: (
+        _staff(db, ret.engineer_id),
+        f"Ready to dispatch: project {ret.project_id}",
+        [f"The device return for project {ret.project_id} is approved. You can dispatch the devices now.",
+         f"Send to: {ret.contact_name}, {ret.contact_mobile}\n{ret.return_address}",
+         "After sending them, press Mark as dispatched on your dashboard."],
+    ))
+
+
+def return_dispatched(background, db, ret, client_id, member_id):
+    """Engineer dispatched the devices -> the customer, the member and the Super Admin."""
+    lines = [f"The devices for project {ret.project_id} have been dispatched to {ret.contact_name}."]
+    if ret.dispatch_tracking:
+        lines.append(f"Tracking number: {ret.dispatch_tracking}")
+    _queue(background, "return-dispatched-customer", lambda: (
+        _customer(db, client_id), f"Your devices are on the way: project {ret.project_id}", lines))
+    _queue(background, "return-dispatched-staff", lambda: (
+        _staff(db, member_id) + _super_admins(db), f"Devices dispatched: project {ret.project_id}", lines))
+
+
 class RunNow:
     """Stands in for FastAPI's background tasks outside a request (the deadline check)."""
 

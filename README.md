@@ -117,6 +117,11 @@ Emails are sent through Twilio SendGrid when:
 | A sign-up is approved or rejected | That customer or engineer |
 | A project goes on hold because its deadline passed | The customer, the Tionix member and the Super Admin |
 | A project on hold gets a new deadline | The member and the Super Admin (and the customer, when Tionix set the date) |
+| The Super Admin unlocks a device return | The engineer (where to send the devices) |
+| The engineer records the return proof | The Tionix member and the Super Admin |
+| The member approves the return / it is rejected | The Super Admin / the engineer |
+| The return gets the final approval | The engineer ("ready to dispatch") |
+| The engineer marks the devices as dispatched | The customer, the member and the Super Admin |
 
 To turn them on, add these to `backend/.env` and restart the backend (see `backend/.env.example`):
 ```
@@ -146,6 +151,23 @@ or the Super Admin unticks the setting. The emails above go out once each time.
 
 A background check runs every 5 minutes for the timers and emails. Optional settings:
 `APP_TIMEZONE` (default `Asia/Kolkata`) and `DEADLINE_CHECK_SECONDS` (default 300).
+
+## Device return
+
+Return details are no longer asked in Task Assign. Instead, after the work is done:
+
+1. **Super Admin** - *Deadlines & reviews* → **Device returns**. The dropdown lists only engineers
+   whose every task on a project is completed (approved by the member and the Super Admin) and who
+   collected devices there. Pick one, enter the return address, contact and mobile (filled from the
+   project), and press **Unlock return device**.
+2. **Engineer** - the dashboard shows "You have to return the devices now" and a **Return devices**
+   button. The form is the same as collecting (devices with IMEI already filled in, photos, selfie,
+   signature, location) plus **Via courier** (company, tracking number) or **By hand** (receiver).
+3. **Tionix member** approves in *Device proofs*, then the **Super Admin** gives the final approval
+   (or approves directly). A rejection sends it back to the engineer with the reason.
+4. **Engineer** - "Ready to dispatch" → **Mark as dispatched** (tracking number optional).
+
+The Device returns table on *Deadlines & reviews* shows every return and its step.
 
 ## English / 中文
 
