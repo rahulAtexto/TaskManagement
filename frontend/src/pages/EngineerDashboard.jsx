@@ -187,7 +187,7 @@ const EngineerDashboard = () => {
   // device returns the Super Admin unlocked for me
   const [returns, setReturns] = useState([]);
   const [dispatchOf, setDispatchOf] = useState(null);
-  const [tracking, setTracking] = useState("");
+  const [disp, setDisp] = useState({ courier_company: "", tracking_number: "", receiver_name: "" });
   const [retMsg, setRetMsg] = useState("");
   const loadReturns = () => {
     const token = localStorage.getItem("token");
@@ -197,13 +197,13 @@ const EngineerDashboard = () => {
   const markDispatched = async (r) => {
     const token = localStorage.getItem("token");
     try {
-      await axios.post(`${API}/device-returns/${r.id}/dispatch`, { tracking_number: tracking },
+      await axios.post(`${API}/device-returns/${r.id}/dispatch`, disp,
         { headers: { Authorization: `Bearer ${token}` } });
-      setDispatchOf(null); setTracking("");
+      setDispatchOf(null); setDisp({ courier_company: "", tracking_number: "", receiver_name: "" });
       setRetMsg(t("Marked as dispatched. The customer and Tionix have been told."));
       loadReturns();
     } catch (err) {
-      setRetMsg(err.response?.data?.detail || "Failed");
+      setRetMsg(t(err.response?.data?.detail || "Failed"));
     }
   };
   const toDo = returns.filter((r) => ["requested", "rejected", "approved"].includes(r.status));
@@ -361,15 +361,24 @@ const EngineerDashboard = () => {
                 {r.status === "approved" && (
                   <p className="text-sm text-emerald-800 mt-1">
                     {r.method === "courier"
-                      ? `${t("Via courier")}: ${r.courier_company || ""}${r.tracking_number ? ` · ${r.tracking_number}` : ""}`
-                      : `${t("By hand")}: ${r.receiver_name || ""}`}
+                      ? t("Approved. Send the devices by courier, then press Mark as dispatched and enter the courier company and tracking number.")
+                      : t("Approved. Hand over the devices, then press Mark as dispatched and enter who received them.")}
                   </p>
                 )}
                 {r.status === "approved" && dispatchOf === r.id && (
-                  <div className="flex flex-wrap gap-2 mt-3">
-                    <input value={tracking} onChange={(e) => setTracking(e.target.value)}
-                      placeholder={t("Tracking number (if you have it)")}
-                      className="px-3 py-2 border border-gray-300 rounded-lg text-sm" />
+                  <div className="flex flex-wrap gap-2 mt-3" data-testid="dispatch-form">
+                    {r.method === "courier" ? (
+                      <>
+                        <input value={disp.courier_company} onChange={(e) => setDisp({ ...disp, courier_company: e.target.value })}
+                          placeholder={t("Courier company")} className="px-3 py-2 border border-gray-300 rounded-lg text-sm" />
+                        <input value={disp.tracking_number} onChange={(e) => setDisp({ ...disp, tracking_number: e.target.value })}
+                          placeholder={t("Tracking number")} className="px-3 py-2 border border-gray-300 rounded-lg text-sm" />
+                      </>
+                    ) : (
+                      <input value={disp.receiver_name} onChange={(e) => setDisp({ ...disp, receiver_name: e.target.value })}
+                        placeholder={t("Name of the person who received the devices")}
+                        className="px-3 py-2 border border-gray-300 rounded-lg text-sm" />
+                    )}
                     <button onClick={() => markDispatched(r)} className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-semibold">
                       {t("Confirm")}
                     </button>
@@ -401,7 +410,7 @@ const EngineerDashboard = () => {
               View Completed Tasks
             </button>
             {toDo.map((r) => (r.status === "approved" ? (
-              <button key={r.id} onClick={() => { setDispatchOf(r.id); setTracking(r.tracking_number || ""); }}
+              <button key={r.id} onClick={() => { setDispatchOf(r.id); setRetMsg(""); setDisp({ courier_company: "", tracking_number: "", receiver_name: r.contact_name || "" }); }}
                 className="bg-emerald-600 text-white px-6 py-3 rounded-2xl hover:bg-emerald-700 font-medium transition-all">
                 🚚 {t("Mark as dispatched")} · {r.project_id}
               </button>

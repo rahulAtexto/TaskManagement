@@ -148,14 +148,15 @@ export default function DeviceReturnsPanel({ isSuper }) {
                           <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${cls}`}>{t(label)}</span>
                           {r.status === "dispatched" && (
                             <div className="text-xs text-gray-500 mt-1">
-                              {when(r.dispatched_at)}{r.dispatch_tracking ? ` · ${r.dispatch_tracking}` : ""}
+                              {when(r.dispatched_at)}
                             </div>
                           )}
                           {r.status === "rejected" && r.review_note && <div className="text-xs text-red-600 mt-1">{r.review_note}</div>}
                         </td>
                         <td className="pr-3 text-xs">
-                          {r.method === "courier" ? `${t("Via courier")}: ${r.courier_company || ""}` :
-                            r.method === "hand" ? `${t("By hand")}: ${r.receiver_name || ""}` : "—"}
+                          {r.method === "courier"
+                            ? `${t("Via courier")}${r.courier_company ? `: ${r.courier_company}` : ""}${r.tracking_number ? ` · ${r.tracking_number}` : ""}`
+                            : r.method === "hand" ? `${t("By hand")}${r.receiver_name ? `: ${r.receiver_name}` : ""}` : "—"}
                         </td>
                         <td className="text-xs text-gray-600">{r.contact_name} · {r.contact_mobile}<br />{r.return_address}</td>
                       </tr>

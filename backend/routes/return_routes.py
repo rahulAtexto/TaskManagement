@@ -219,17 +219,9 @@ def attach_return_proof(db, task, user, return_id, method, courier_company, trac
     method = (method or "").strip().lower()
     if method not in ("courier", "hand"):
         raise HTTPException(400, "Please choose courier or by hand")
-    fields = {"method": method, "courier_company": None, "tracking_number": None, "receiver_name": None}
-    if method == "courier":
-        fields["courier_company"] = (courier_company or "").strip()[:120] or None
-        fields["tracking_number"] = (tracking_number or "").strip()[:120] or None
-        if not fields["courier_company"]:
-            raise HTTPException(400, "Please enter the courier company")
-    else:
-        fields["receiver_name"] = (receiver_name or "").strip()[:150] or None
-        if not fields["receiver_name"]:
-            raise HTTPException(400, "Please enter who receives the devices")
-    return ret, fields
+    # only the way is chosen now: the courier company and tracking number (or
+    # who received the devices) are entered when dispatching, after approval
+    return ret, {"method": method, "courier_company": None, "tracking_number": None, "receiver_name": None}
 
 
 def return_proof_saved(background, db, ret, proof):
@@ -309,7 +301,9 @@ def review(return_id: int, body: ReturnReview, background: BackgroundTasks, db: 
 
 # ───────────────────────── engineer: dispatched ─────────────────────────
 class Dispatch(BaseModel):
-    tracking_number: Optional[str] = None
+    courier_company: Optional[str] = None     # courier: required
+    tracking_number: Optional[str] = None     # courier: required
+    receiver_name: Optional[str] = None       # by hand: required
     note: Optional[str] = None
 
 
@@ -324,15 +318,35 @@ def dispatch(return_id: int, body: Dispatch, background: BackgroundTasks, db: Se
     if ret.status != "approved":
         raise HTTPException(400, "The devices can be dispatched after the Super Admin approves the return")
     proof = db.get(models.DeviceProof, ret.proof_id) if ret.proof_id else None
-    tracking = (body.tracking_number or "").strip()[:120] or (proof.tracking_number if proof else None)
+    method = proof.method if proof else None
+    company = (body.courier_company or "").strip()[:120]
+    tracking = (body.tracking_number or "").strip()[:120]
+    receiver = (body.receiver_name or "").strip()[:150]
+    if method == "courier":
+        if not company:
+            raise HTTPException(400, "Please enter the courier company")
+        if not tracking:
+            raise HTTPException(400, "Please enter the tracking number")
+        receiver = ""
+    elif method == "hand":
+        if not receiver:
+            raise HTTPException(400, "Please enter who received the devices")
+        company = tracking = ""
+    if proof:
+        proof.courier_company = company or None
+        proof.tracking_number = tracking or None
+        proof.receiver_name = receiver or None
     ret.status, ret.dispatched_at = "dispatched", datetime.utcnow()
     ret.dispatch_tracking = tracking or None
     ret.dispatch_note = (body.note or "").strip()[:1000] or None
     for t in _engineer_tasks(db, ret.project_id, ret.engineer_id):
-        tl.log(db, t, "devices_dispatched", current_user, tracking)
+        tl.log(db, t, "devices_dispatched", current_user,
+               f"{company} {tracking}".strip() if method == "courier" else (f"by hand to {receiver}" if receiver else None))
     db.commit()
     db.refresh(ret)
     project = tl.project_by_title(db, ret.project_id)
+    how = (f"Sent by courier: {company}, tracking number {tracking}" if method == "courier"
+           else f"Handed over to {receiver}" if receiver else None)
     notifications.return_dispatched(background, db, ret, project.client_id if project else None,
-                                    _member_id(db, ret))
+                                    _member_id(db, ret), how)
     return _out(db, ret, current_user, _names(db))

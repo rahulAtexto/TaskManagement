@@ -134,7 +134,7 @@ export default function CollectDevice() {
   // device return after completion: the request the Super Admin unlocked, and how the devices go back
   const returnId = params.get("return");
   const [ret, setRet] = useState(null);
-  const [delivery, setDelivery] = useState({ method: "", courier_company: "", tracking_number: "", receiver_name: "" });
+  const [delivery, setDelivery] = useState({ method: "" });
 
   useEffect(() => {
     axios.get(`/api/tasks/${taskId}/proofs`, authHeaders())
@@ -148,7 +148,6 @@ export default function CollectDevice() {
         if (found?.devices?.length) {
           setDevices(found.devices.map((d) => ({ ...newDevice(), model_number: d.model_number || "", imei: d.imei || "" })));
         }
-        if (found) setDelivery((v) => ({ ...v, receiver_name: found.contact_name || "" }));
       }).catch(() => {});
     }
     locate();
@@ -188,15 +187,13 @@ export default function CollectDevice() {
     if (!pos) return setError(t("Location is required. Please allow location access."));
     if (kind === "return") {
       if (!delivery.method) return setError(t("Please choose courier or by hand"));
-      if (delivery.method === "courier" && !delivery.courier_company.trim()) return setError(t("Please enter the courier company"));
-      if (delivery.method === "hand" && !delivery.receiver_name.trim()) return setError(t("Please enter who receives the devices"));
     }
 
     const fd = new FormData();
     fd.append("kind", kind);
     if (kind === "return") {
       if (returnId) fd.append("return_id", returnId);
-      Object.entries(delivery).forEach(([k, v]) => v && fd.append(k, v.trim()));
+      fd.append("method", delivery.method);
     }
     devices.forEach((d) => {
       fd.append("model_number", d.model_number.trim());
@@ -339,18 +336,11 @@ export default function CollectDevice() {
                   </label>
                 ))}
               </div>
-              {delivery.method === "courier" && (
-                <div className="grid sm:grid-cols-2 gap-3">
-                  <input className={input} placeholder={t("Courier company")} value={delivery.courier_company}
-                    onChange={(e) => setDelivery({ ...delivery, courier_company: e.target.value })} />
-                  <input className={input} placeholder={t("Tracking number (if you have it)")} value={delivery.tracking_number}
-                    onChange={(e) => setDelivery({ ...delivery, tracking_number: e.target.value })} />
-                </div>
-              )}
-              {delivery.method === "hand" && (
-                <input className={input} placeholder={t("Name of the person receiving the devices")} value={delivery.receiver_name}
-                  onChange={(e) => setDelivery({ ...delivery, receiver_name: e.target.value })} />
-              )}
+              <p className="text-xs text-gray-500">
+                {delivery.method === "hand"
+                  ? t("After the Super Admin approves, you hand over the devices and enter who received them.")
+                  : t("Don't send anything yet. After the Super Admin approves, you dispatch the devices and enter the courier company and tracking number.")}
+              </p>
             </div>
           )}
 

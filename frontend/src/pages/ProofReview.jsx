@@ -94,9 +94,9 @@ export default function ProofReview() {
               <div className="rounded-lg bg-gray-50 border border-gray-200 px-4 py-3">
                 <p className="text-xs text-gray-500">{t("How are the devices sent back?")}</p>
                 {p.method === "courier" ? (
-                  <p><b>{t("Via courier")}</b>: {p.courier_company}{p.tracking_number ? ` · ${t("Tracking")} ${p.tracking_number}` : ""}</p>
+                  <p><b>{t("Via courier")}</b> <span className="text-gray-500">· {t("company and tracking number are added after approval")}</span></p>
                 ) : p.method === "hand" ? (
-                  <p><b>{t("By hand")}</b>: {t("received by")} {p.receiver_name}</p>
+                  <p><b>{t("By hand")}</b> <span className="text-gray-500">· {t("receiver is added after approval")}</span></p>
                 ) : <p>—</p>}
               </div>
               {p.return && (

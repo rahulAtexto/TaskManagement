@@ -162,10 +162,12 @@ Return details are no longer asked in Task Assign. Instead, after the work is do
    project), and press **Unlock return device**.
 2. **Engineer** - the dashboard shows "You have to return the devices now" and a **Return devices**
    button. The form is the same as collecting (devices with IMEI already filled in, photos, selfie,
-   signature, location) plus **Via courier** (company, tracking number) or **By hand** (receiver).
+   signature, location) plus the choice **Via courier** or **By hand**. Nothing is sent yet.
 3. **Tionix member** approves in *Device proofs*, then the **Super Admin** gives the final approval
    (or approves directly). A rejection sends it back to the engineer with the reason.
-4. **Engineer** - "Ready to dispatch" → **Mark as dispatched** (tracking number optional).
+4. **Engineer** - "Ready to dispatch": sends the devices, then **Mark as dispatched** and enters the
+   courier company and tracking number (courier) or who received them (by hand). These go in the
+   email to the customer, the member and the Super Admin.
 
 The Device returns table on *Deadlines & reviews* shows every return and its step.
 

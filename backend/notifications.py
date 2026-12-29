@@ -208,15 +208,16 @@ def return_approved(background, db, ret):
         f"Ready to dispatch: project {ret.project_id}",
         [f"The device return for project {ret.project_id} is approved. You can dispatch the devices now.",
          f"Send to: {ret.contact_name}, {ret.contact_mobile}\n{ret.return_address}",
-         "After sending them, press Mark as dispatched on your dashboard."],
+         "After sending them, press Mark as dispatched on your dashboard and enter the courier "
+         "company and tracking number (or who received them, if by hand)."],
     ))
 
 
-def return_dispatched(background, db, ret, client_id, member_id):
+def return_dispatched(background, db, ret, client_id, member_id, how=None):
     """Engineer dispatched the devices -> the customer, the member and the Super Admin."""
     lines = [f"The devices for project {ret.project_id} have been dispatched to {ret.contact_name}."]
-    if ret.dispatch_tracking:
-        lines.append(f"Tracking number: {ret.dispatch_tracking}")
+    if how:
+        lines.append(how)
     _queue(background, "return-dispatched-customer", lambda: (
         _customer(db, client_id), f"Your devices are on the way: project {ret.project_id}", lines))
     _queue(background, "return-dispatched-staff", lambda: (
