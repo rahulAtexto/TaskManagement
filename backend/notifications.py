@@ -1,24 +1,29 @@
 """
-Automatic emails, sent through Twilio SendGrid.
+Automatic emails, sent through Amazon SES (API v2, with AWS's own SDK boto3).
 
 An endpoint saves its change first, then calls one of the functions below. They
 only queue the email: it goes out after the response, so a slow or broken email
 service never delays or fails the user's action.
 
 Settings in backend/.env (nothing is sent until the first two are set):
-  SENDGRID_API_KEY   SendGrid API key with only the "Mail Send" permission
-  EMAIL_FROM         sender on the domain verified in SendGrid, e.g. notify@tionixone.com
+  AWS_REGION         region where the domain is verified in SES, e.g. ap-south-1
+  EMAIL_FROM         sender on the domain verified in SES, e.g. notify@tionixone.com
+  AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
+                     key of an IAM user that may only send email. Leave both out on
+                     an EC2 server with an IAM role: boto3 finds the role by itself
   ADMIN_EMAIL        who hears about new sign-ups (default: the email of every Super Admin account)
   APP_URL            link used in the emails (default https://tionixone.com)
 """
 import html
-import json
 import logging
 import os
+import threading
 import time
-import urllib.error
-import urllib.request
+from email.utils import formataddr
 
+import boto3
+from botocore.config import Config
+from botocore.exceptions import ClientError, ConnectTimeoutError, EndpointConnectionError
 from sqlalchemy import func
 
 import access
@@ -26,12 +31,13 @@ import models
 
 log = logging.getLogger("uvicorn.error")
 
-# SENDGRID_API_URL is only for tests (a fake server); normally SendGrid itself
-SENDGRID_URL = os.getenv("SENDGRID_API_URL", "").strip() or "https://api.sendgrid.com/v3/mail/send"
 SENDER_NAME = "Tionix"
 ATTEMPTS = 3
 RETRY_WAIT_S = 2
 TIMEOUT_S = 10
+
+_clients = {}       # region -> SES client (safe to share between threads, creating one is not)
+_clients_lock = threading.Lock()
 
 
 # ───────────────────────── the emails ─────────────────────────
@@ -431,8 +437,8 @@ def _day(d):
 
 # ───────────────────────── sending ─────────────────────────
 def _settings():
-    key, sender = (os.getenv(n, "").strip() for n in ("SENDGRID_API_KEY", "EMAIL_FROM"))
-    return (key, sender) if key and sender else None
+    region, sender = (os.getenv(n, "").strip() for n in ("AWS_REGION", "EMAIL_FROM"))
+    return (region, sender) if region and sender else None
 
 
 def enabled():
@@ -486,30 +492,42 @@ def _message(sender, email, name, subject, lines):
     body = "".join("<p>" + html.escape(x).replace("\n", "<br>") + "</p>" for x in lines)
     link = html.escape(app_url)
     return {
-        "personalizations": [{"to": [{"email": email}]}],
-        "from": {"email": sender, "name": SENDER_NAME},
-        "subject": " ".join(subject.split())[:200],
-        "content": [        # SendGrid wants plain text first
-            {"type": "text/plain", "value": "\n\n".join(lines + [app_url])},
-            {"type": "text/html", "value": f'{body}<p><a href="{link}">Open Tionix</a></p>'},
-        ],
-        "tracking_settings": {"click_tracking": {"enable": False}, "open_tracking": {"enable": False}},
+        "FromEmailAddress": formataddr((SENDER_NAME, sender)),
+        "Destination": {"ToAddresses": [email]},
+        "Content": {"Simple": {
+            "Subject": _text(" ".join(subject.split())[:200]),
+            "Body": {
+                "Text": _text("\n\n".join(lines + [app_url])),
+                "Html": _text(f'{body}<p><a href="{link}">Open Tionix</a></p>'),
+            },
+        }},
     }
 
 
-def _send(api_key, event, message):
+def _text(value):
+    return {"Data": value, "Charset": "UTF-8"}      # SES assumes plain ASCII otherwise
+
+
+def _client(region):
+    with _clients_lock:
+        if region not in _clients:
+            _clients[region] = boto3.client("sesv2", region_name=region, config=Config(
+                connect_timeout=TIMEOUT_S, read_timeout=TIMEOUT_S,
+                retries={"total_max_attempts": 1}))     # _send decides what is safe to retry
+        return _clients[region]
+
+
+def _send(region, event, message):
     for attempt in range(1, ATTEMPTS + 1):
         try:
-            request = urllib.request.Request(SENDGRID_URL, data=json.dumps(message).encode(), method="POST", headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {api_key}",
-            })
-            with urllib.request.urlopen(request, timeout=TIMEOUT_S):
-                return
-        except urllib.error.HTTPError as e:
-            problem = f"HTTP {e.code} {e.read(300).decode(errors='replace')}"
-            retry = e.code == 429 or e.code >= 500
-        except urllib.error.URLError as e:  # could not connect, so nothing was sent
+            _client(region).send_email(**message)
+            return
+        except ClientError as e:            # SES answered with an error
+            status = e.response.get("ResponseMetadata", {}).get("HTTPStatusCode", 0)
+            error = e.response.get("Error", {})
+            problem = f"HTTP {status} {error.get('Code')}: {error.get('Message')}"
+            retry = status == 429 or status >= 500
+        except (EndpointConnectionError, ConnectTimeoutError) as e:  # could not connect, so nothing was sent
             problem, retry = repr(e), True
         except Exception as e:              # e.g. no answer in time: it may have been sent, so no retry
             problem, retry = repr(e), False

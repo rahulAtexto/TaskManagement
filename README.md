@@ -105,7 +105,7 @@ Proof photos, selfies, signatures and ID proofs are saved in the private folder 
 
 ## Automatic emails
 
-Emails are sent through Twilio SendGrid when:
+Emails are sent through Amazon SES when:
 
 | When | Who gets it |
 |---|---|
@@ -140,12 +140,15 @@ Emails are sent through Twilio SendGrid when:
 
 To turn them on, add these to `backend/.env` and restart the backend (see `backend/.env.example`):
 ```
-SENDGRID_API_KEY=<SendGrid API key with only the "Mail Send" permission>
+AWS_REGION=<region where the domain is verified in SES, e.g. ap-south-1>
 EMAIL_FROM=notify@tionixone.com
+AWS_ACCESS_KEY_ID=<key of an IAM user that may only send email>
+AWS_SECRET_ACCESS_KEY=<its secret>
 ADMIN_EMAIL=<who hears about new sign-ups; leave out to use the email of every Super Admin account>
 ```
-`EMAIL_FROM` must be on a domain verified in SendGrid. While either setting is missing, no email is sent and everything else works as usual. People without an
-email address are skipped. If SendGrid is busy or unreachable an email is tried up to 3 times; failures are written to the backend log.
+`EMAIL_FROM` must be on a domain verified in SES in that region. On an EC2 server with an IAM role, leave out the two key lines.
+The AWS setup is in `docs/DEPLOY.md`, part A. While `AWS_REGION` or `EMAIL_FROM` is missing, no email is sent and everything else works as usual. People without an
+email address are skipped. If SES is busy or unreachable an email is tried up to 3 times; failures are written to the backend log.
 
 The last four are sent by the background check (`DEADLINE_CHECK_SECONDS`, `APP_TIMEZONE`), so the backend must be
 running. Each goes out once; a new deadline or time limit starts them again. Work waiting for review gets no reminder.

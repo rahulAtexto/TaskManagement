@@ -3,33 +3,44 @@
 Server: Ubuntu, Apache2 in front, backend as the systemd service `taskmanagement`
 (uvicorn on 127.0.0.1:8000), project in `/var/www/Taskmanagement`, database `task_manager`.
 
-Do the parts in order. Part A is one-time (SendGrid); B–E are every deploy.
+Do the parts in order. Part A is one-time (Amazon SES); B–E are every deploy.
 
 ---
 
-## A. Twilio SendGrid (one time)
+## A. Amazon SES (one time)
 
-### A1. Authenticate the domain (so mail isn't marked as spam)
-1. Sign in at https://app.sendgrid.com → **Settings → Sender Authentication**.
-2. **Domain Authentication → Authenticate Your Domain**.
-   - DNS host: choose where tionixone.com's DNS is managed (e.g. Hostinger, GoDaddy, Cloudflare).
-   - Domain: `tionixone.com`. Leave "Use automated security" **on**.
-3. SendGrid shows **3 CNAME records** (like `em1234.tionixone.com`, `s1._domainkey…`, `s2._domainkey…`).
-   Add each one, exactly as shown, in your DNS panel (type CNAME; with Cloudflare set them to
-   **DNS only**, grey cloud).
+### A1. Verify the domain (so mail isn't marked as spam)
+1. Sign in to the AWS console and open **Amazon SES**. Choose the region at the top right, e.g.
+   Mumbai `ap-south-1`. Everything below belongs to that one region; it is `AWS_REGION` in step C.
+2. **Identities → Create identity → Domain**, enter `tionixone.com`, and keep **Easy DKIM** on.
+3. SES shows **3 CNAME records** (`…._domainkey.tionixone.com`). Add each one, exactly as shown, in
+   the DNS panel of tionixone.com (with Cloudflare set them to **DNS only**, grey cloud).
 4. Also add a DMARC record if you have none:
    type TXT, name `_dmarc`, value `v=DMARC1; p=none;`
-5. Back in SendGrid press **Verify**. DNS can take from minutes up to 48 hours. Wait for "Verified".
+5. Wait until the identity shows **Verified**. DNS can take from minutes up to 72 hours.
 
-### A2. Create the API key
-1. **Settings → API Keys → Create API Key**.
-2. Name: `tionixone-server`. Permission: **Restricted Access** → turn on only **Mail Send → Full Access**.
-3. Copy the key (starts with `SG.`). It is shown **once**. Don't paste it in chat, email or git;
-   it goes only into the server's `backend/.env` (step C).
+### A2. Allow the server to send
+1. **IAM → Policies → Create policy → JSON**, name it `tionixone-send-email`:
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [{
+       "Effect": "Allow",
+       "Action": "ses:SendEmail",
+       "Resource": "*"
+     }]
+   }
+   ```
+2. Server **on EC2**: attach the policy to an IAM role and give the instance that role. No key is needed.
+3. Server **anywhere else**: create an IAM user `tionixone-server` without console access, attach the
+   policy, then **Security credentials → Create access key**. The secret is shown **once**. Don't
+   paste it in chat, email or git; it goes only into the server's `backend/.env` (step C).
+   Never use the key of the AWS root account.
 
-### A3. Trial limits
-The free trial sends up to **100 emails a day** and ends after the trial period. Upgrade
-(Essentials plan) before going fully live, or emails stop when the limit is reached.
+### A3. Leave the sandbox
+A new SES account is in the **sandbox**: it sends only to verified addresses, and only a small number a
+day. In SES → **Account dashboard** choose **Request production access** (mail type: transactional).
+Until AWS approves, verify your own address under **Identities** and test with that.
 The site keeps working either way; only the emails are skipped (and logged).
 
 ---
@@ -55,8 +66,10 @@ nano /var/www/Taskmanagement/backend/.env
 ```
 Keep the existing `DATABASE_URL` and `SECRET_KEY` lines. Add at the bottom:
 ```
-SENDGRID_API_KEY=<the SG.… key from A2>
+AWS_REGION=<the region from A1, e.g. ap-south-1>
 EMAIL_FROM=<sender address on tionixone.com, e.g. notice@tionixone.com>
+AWS_ACCESS_KEY_ID=<from A2; leave this line out on EC2 with a role>
+AWS_SECRET_ACCESS_KEY=<from A2; leave this line out on EC2 with a role>
 ADMIN_EMAIL=<inbox for admin alerts; leave empty = every Super Admin's email>
 APP_URL=https://tionixone.com
 APP_TIMEZONE=Asia/Kolkata
@@ -66,9 +79,9 @@ Save: Ctrl+O, Enter, Ctrl+X. Then lock the file:
 ```bash
 chmod 600 /var/www/Taskmanagement/backend/.env
 ```
-Do **not** add `SENDGRID_API_URL`; it is only for tests.
+Delete the old `SENDGRID_API_KEY` line if there is one; it is no longer used.
 
-`EMAIL_FROM` must be on the domain authenticated in A1. While the key or sender is missing, no
+`EMAIL_FROM` must be on the domain verified in A1. While the region or sender is missing, no
 email is sent and everything else works.
 
 ---
@@ -120,18 +133,20 @@ Open https://tionixone.com and press **Ctrl+F5**.
    journalctl -u taskmanagement -f | grep -i "email"
    ```
    Ctrl+C to stop.
-4. In SendGrid → **Activity Feed** you see each email as Delivered / Bounced. This is the place
-   to confirm that sending works.
+4. In SES → **Account dashboard** you see how many emails were sent, bounced and rejected (the numbers
+   can lag a little).
 
 ### If no email arrives
 | What you see | Fix |
 |---|---|
-| no error in the log and nothing in SendGrid's Activity Feed | `SENDGRID_API_KEY` or `EMAIL_FROM` missing/misspelled in `.env`, the service wasn't restarted, or the person has no email address in their account |
-| `was not sent: HTTP 401` | wrong key (copy it again, no spaces) |
-| `was not sent: HTTP 403 … Sender Identity` | domain not verified yet (A1), or `EMAIL_FROM` is not on tionixone.com |
-| `was not sent: HTTP 403` (other) | the key lacks **Mail Send** permission (A2) |
-| delivered in Activity Feed but not in inbox | check spam; finish A1 (DKIM) and the DMARC record |
-| `429` / limit | trial daily limit reached (A3) |
+| no error in the log and nothing counted in SES | `AWS_REGION` or `EMAIL_FROM` missing/misspelled in `.env`, the service wasn't restarted, or the person has no email address in their account |
+| `NoCredentialsError` | the two key lines are missing in `.env`, or the EC2 server has no IAM role (A2) |
+| `HTTP 403` with `UnrecognizedClientException` or `InvalidSignatureException` | wrong key or secret (copy them again, no spaces) |
+| `HTTP 403 AccessDeniedException` | the policy from A2 is not attached to the user or role |
+| `MessageRejected: Email address is not verified` | the domain isn't verified in this region (A1), or the account is still in the sandbox (A3) |
+| `EndpointConnectionError` | `AWS_REGION` is misspelled, or the server can't reach the internet |
+| `HTTP 429` | sending limit reached; ask for a higher one in SES → Account dashboard |
+| counted as sent but not in the inbox | check spam; finish A1 (DKIM) and the DMARC record |
 
 ---
 
