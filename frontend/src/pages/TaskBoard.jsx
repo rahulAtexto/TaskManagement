@@ -4,6 +4,7 @@ import { useT, useI18n } from "../i18n";
 import { authHeaders, errorText } from "../utils/auth";
 import { TimerBadge, CustomerDeadline, WorkStatusBadge, secondsLeft } from "../components/TaskTimer";
 import { DocumentsButton } from "../components/DocumentsModal";
+import DeviceReturnsPanel from "../components/DeviceReturnsPanel";
 
 // badge colours for the two approval stages
 const STAGE_BADGE = {
@@ -59,17 +60,46 @@ const ACTION_LABELS = {
  * lets the member pause / resume / give more time / set a new end,
  * and accept the engineer's "I have completed" or send it back.
  */
+/** Super Admin: set a new deadline right here, which takes the project off hold. */
+function NewDeadline({ projectPk, onSaved }) {
+  const t = useT();
+  const [date, setDate] = useState("");
+  const [err, setErr] = useState("");
+  const today = new Date().toISOString().slice(0, 10);
+  const save = async () => {
+    setErr("");
+    try {
+      await axios.post(`/api/projects/${projectPk}/deadline`, { deadline: date }, authHeaders());
+      onSaved(t("New deadline saved. The project is no longer on hold."));
+    } catch (e) {
+      setErr(t(errorText(e)));
+    }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2 pt-1" data-testid="new-deadline">
+      <input type="date" min={today} value={date} onChange={(e) => setDate(e.target.value)}
+        className="px-2 py-1 border border-gray-300 rounded-md text-sm" />
+      <button type="button" disabled={!date} onClick={save}
+        className="px-3 py-1 rounded-md bg-red-600 disabled:bg-red-300 text-white text-xs font-semibold">
+        {t("Set new deadline")}
+      </button>
+      {err && <span className="text-xs text-red-600">{err}</span>}
+    </div>
+  );
+}
+
 export default function TaskBoard() {
   const t = useT();
   const { lang } = useI18n();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState("");
+  const isSuper = localStorage.getItem("role") === "superadmin";
   const [error, setError] = useState("");
   // ?filter=review opens straight on "Waiting for review" (link from the dashboard)
   const [filter, setFilter] = useState(() => {
     const f = new URLSearchParams(window.location.search).get("filter");
-    return ["all", "review", "late", "active", "completed"].includes(f) ? f : "all";
+    return ["all", "review", "late", "hold", "active", "completed"].includes(f) ? f : "all";
   });
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState({});      // task id → history list
@@ -148,9 +178,10 @@ export default function TaskBoard() {
   };
 
   const counts = useMemo(() => {
-    const c = { all: rows.length, review: 0, late: 0, active: 0, completed: 0 };
+    const c = { all: rows.length, review: 0, late: 0, hold: 0, active: 0, completed: 0 };
     rows.forEach((r) => {
       if (r.my_review) c.review++;
+      if (r.on_hold) c.hold++;
       if (r.work_status === "completed") c.completed++;
       else c.active++;
       const left = secondsLeft(r.timer);
@@ -163,6 +194,7 @@ export default function TaskBoard() {
     const q = search.trim().toLowerCase();
     if (q && !`${r.project_id} ${r.engineer_name || ""}`.toLowerCase().includes(q)) return false;
     if (filter === "review") return !!r.my_review;
+    if (filter === "hold") return !!r.on_hold;
     if (filter === "late") { const l = secondsLeft(r.timer); return r.work_status !== "completed" && l !== null && l < 0; }
     if (filter === "active") return r.work_status !== "completed";
     if (filter === "completed") return r.work_status === "completed";
@@ -172,7 +204,7 @@ export default function TaskBoard() {
   const input = "px-2 py-1.5 border border-gray-300 rounded-md text-sm";
   const btn = "px-3 py-1.5 rounded-lg text-sm font-semibold";
   const tabs = [
-    ["all", "All"], ["review", "Waiting for my approval"], ["late", "Overdue"],
+    ["all", "All"], ["review", "Waiting for my approval"], ["late", "Overdue"], ["hold", "On hold"],
     ["active", "Not finished"], ["completed", "Completed"],
   ];
   const fmtTime = (iso) => (iso ? new Date(iso).toLocaleString(lang === "zh" ? "zh-CN" : undefined) : "");
@@ -185,6 +217,8 @@ export default function TaskBoard() {
           {t("Customer deadlines, the engineer's time limit, and tasks waiting for your check.")}
         </p>
       </div>
+
+      <DeviceReturnsPanel isSuper={isSuper} />
 
       <div className="flex flex-wrap items-center gap-2">
         {tabs.map(([k, label]) => (
@@ -221,7 +255,10 @@ export default function TaskBoard() {
                   {t("Engineer")}: {task.engineer_name || "-"}
                   {task.member_name && <> · {t("Tionix member")}: {task.member_name}</>}
                 </p>
-                <CustomerDeadline date={task.customer_deadline} was={task.customer_deadline_was} />
+                <CustomerDeadline date={task.customer_deadline} was={task.customer_deadline_was} onHold={!!task.on_hold} />
+                {task.on_hold && isSuper && task.project_pk && (
+                  <NewDeadline projectPk={task.project_pk} onSaved={(m) => { setMsg(m); load(); }} />
+                )}
               </div>
               <div className="flex flex-col items-end gap-2">
                 <WorkStatusBadge status={task.work_status} />

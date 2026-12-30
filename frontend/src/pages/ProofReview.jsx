@@ -76,7 +76,38 @@ export default function ProofReview() {
                 {t("Engineer")}: {p.engineer_name} · {new Date(p.captured_at + "Z").toLocaleString(lang === "zh" ? "zh-CN" : undefined)}
               </p>
             </div>
+            {p.return && (
+              <span className={`self-start text-xs px-2.5 py-1 rounded-full font-semibold ${
+                p.return.my_review === "admin" ? "bg-purple-50 text-purple-700" : "bg-amber-50 text-amber-700"}`}>
+                {p.return.my_review === "admin"
+                  ? (p.return.status === "member_approved"
+                      ? t("Tionix member approved ({name}): final approval", { name: p.return.member_reviewed_by_name || "" })
+                      : t("Final approval (member not yet checked)"))
+                  : t("Step 1: Tionix member check")}
+              </span>
+            )}
           </div>
+
+          {/* device return: where the devices go and how */}
+          {p.kind === "return" && (
+            <div className="grid sm:grid-cols-2 gap-3 text-sm" data-testid="return-delivery">
+              <div className="rounded-lg bg-gray-50 border border-gray-200 px-4 py-3">
+                <p className="text-xs text-gray-500">{t("How are the devices sent back?")}</p>
+                {p.method === "courier" ? (
+                  <p><b>{t("Via courier")}</b> <span className="text-gray-500">· {t("company and tracking number are added after approval")}</span></p>
+                ) : p.method === "hand" ? (
+                  <p><b>{t("By hand")}</b> <span className="text-gray-500">· {t("receiver is added after approval")}</span></p>
+                ) : <p>—</p>}
+              </div>
+              {p.return && (
+                <div className="rounded-lg bg-gray-50 border border-gray-200 px-4 py-3">
+                  <p className="text-xs text-gray-500">{t("Return to")}</p>
+                  <p>{p.return.contact_name} · {p.return.contact_mobile}</p>
+                  <p className="text-gray-600 whitespace-pre-line">{p.return.return_address}</p>
+                </div>
+              )}
+            </div>
+          )}
 
           {p.latitude != null && (
             <LocationMap latitude={p.latitude} longitude={p.longitude} accuracy={p.accuracy_m} />

@@ -103,6 +103,93 @@ Tasks assigned before this update count as already approved, so they carry on as
 Proof photos, selfies, signatures and ID proofs are saved in the private folder `PrivateFiles/`
 (next to `backend`), never in the public `Documents` folder. Only people allowed to see that task can open them.
 
+## Automatic emails
+
+Emails are sent through Twilio SendGrid when:
+
+| When | Who gets it |
+|---|---|
+| A task is assigned, or moved to another engineer | The engineer |
+| The engineer presses *I have completed* | The task's Tionix member |
+| The work is sent back for correction | The engineer, with the reason |
+| The Super Admin gives the final approval | The engineer and the member |
+| Someone signs up | That person (confirmation) and the Super Admin (alert) |
+| A sign-up is approved or rejected | That customer or engineer |
+| Tionix creates an account for someone | That person (login ID, never the password) |
+| A project is created | The customer and the Super Admin |
+| A project is given to a member | That member |
+| A project's deadline is changed | The engineers still working and their member |
+| Every task of a project has the final approval | The customer |
+| A task is moved | Also the engineer who had it / the new member |
+| The device collection proof is submitted | The member |
+| The device proof is approved or rejected | The engineer |
+| The member approves the work | The Super Admin, for the final approval |
+| The engineer takes back *I have completed* | The member |
+| The time limit is extended or set again | The engineer |
+| The deadline is tomorrow (from 9:00) | The engineers still working and their member |
+| The deadline has passed, work not finished (from 9:00) | The same, and the Super Admin (on a project that goes on hold: only the engineers, the others get the hold email) |
+| 2 hours of working time are left | The engineer |
+| The time limit has run out | The engineer and the member |
+| A project goes on hold because its deadline passed | The customer, the Tionix member and the Super Admin |
+| A project on hold gets a new deadline | The member and the Super Admin (and the customer, when Tionix set the date) |
+| The Super Admin unlocks a device return | The engineer (where to send the devices) |
+| The engineer records the return proof | The Tionix member and the Super Admin |
+| The member approves the return / it is rejected | The Super Admin / the engineer |
+| The return gets the final approval | The engineer ("ready to dispatch") |
+| The engineer marks the devices as dispatched | The customer, the member and the Super Admin |
+
+To turn them on, add these to `backend/.env` and restart the backend (see `backend/.env.example`):
+```
+SENDGRID_API_KEY=<SendGrid API key with only the "Mail Send" permission>
+EMAIL_FROM=notify@tionixone.com
+ADMIN_EMAIL=<who hears about new sign-ups; leave out to use the email of every Super Admin account>
+```
+`EMAIL_FROM` must be on a domain verified in SendGrid. While either setting is missing, no email is sent and everything else works as usual. People without an
+email address are skipped. If SendGrid is busy or unreachable an email is tried up to 3 times; failures are written to the backend log.
+
+The last four are sent by the background check (`DEADLINE_CHECK_SECONDS`, `APP_TIMEZONE`), so the backend must be
+running. Each goes out once; a new deadline or time limit starts them again. Work waiting for review gets no reminder.
+Customers added by Tionix get their emails at the first contact person with an email address.
+
+Tests: `python -m unittest discover tests` in `backend`.
+
+## Deadline hold
+
+In **Create Project** and **Project inbox → Edit**, the Super Admin can tick
+*Put the project on hold when the deadline passes* (off by default).
+
+When the deadline day is over (India time) and the project is not completed:
+- the engineer can't start subtasks, press *I have completed*, upload documents or collect devices;
+- the member can't start a shift, resume the timer or assign/move engineers; running timers are paused;
+- still allowed: finishing a running subtask, returning devices, reviews and approvals, reports;
+- everyone sees **On hold**; *Deadlines & reviews* has an **On hold** filter.
+
+It ends as soon as the customer (Project List → *Set a new deadline*) or the Super Admin
+(*Deadlines & reviews* → *Set new deadline*, or the project's edit form) sets a later date,
+or the Super Admin unticks the setting. The emails above go out once each time.
+
+A background check runs every 5 minutes for the timers and emails. Optional settings:
+`APP_TIMEZONE` (default `Asia/Kolkata`) and `DEADLINE_CHECK_SECONDS` (default 300).
+
+## Device return
+
+Return details are no longer asked in Task Assign. Instead, after the work is done:
+
+1. **Super Admin** - *Deadlines & reviews* → **Device returns**. The dropdown lists only engineers
+   whose every task on a project is completed (approved by the member and the Super Admin) and who
+   collected devices there. Pick one, enter the return address, contact and mobile (filled from the
+   project), and press **Unlock return device**.
+2. **Engineer** - the dashboard shows "You have to return the devices now" and a **Return devices**
+   button. The form is the same as collecting (devices with IMEI already filled in, photos, selfie,
+   signature, location) plus the choice **Via courier** or **By hand**. Nothing is sent yet.
+3. **Tionix member** approves in *Device proofs*, then the **Super Admin** gives the final approval
+   (or approves directly). A rejection sends it back to the engineer with the reason.
+4. **Engineer** - "Ready to dispatch": sends the devices, then **Mark as dispatched** and enters the
+   courier company and tracking number (courier) or who received them (by hand). These go in the
+   email to the customer, the member and the Super Admin.
+
+The Device returns table on *Deadlines & reviews* shows every return and its step.
+
 ## English / 中文
 
 Every page has an *English / 中文* switch (login page, top bar, and the bottom of the menu).

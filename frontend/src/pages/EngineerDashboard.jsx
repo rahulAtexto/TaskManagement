@@ -184,8 +184,34 @@ const EngineerDashboard = () => {
     }
   };
 
+  // device returns the Super Admin unlocked for me
+  const [returns, setReturns] = useState([]);
+  const [dispatchOf, setDispatchOf] = useState(null);
+  const [disp, setDisp] = useState({ courier_company: "", tracking_number: "", receiver_name: "" });
+  const [retMsg, setRetMsg] = useState("");
+  const loadReturns = () => {
+    const token = localStorage.getItem("token");
+    axios.get(`${API}/device-returns`, { headers: { Authorization: `Bearer ${token}` } })
+      .then((r) => setReturns(r.data || [])).catch(() => {});
+  };
+  const markDispatched = async (r) => {
+    const token = localStorage.getItem("token");
+    try {
+      await axios.post(`${API}/device-returns/${r.id}/dispatch`, disp,
+        { headers: { Authorization: `Bearer ${token}` } });
+      setDispatchOf(null); setDisp({ courier_company: "", tracking_number: "", receiver_name: "" });
+      setRetMsg(t("Marked as dispatched. The customer and Tionix have been told."));
+      loadReturns();
+    } catch (err) {
+      setRetMsg(t(err.response?.data?.detail || "Failed"));
+    }
+  };
+  const toDo = returns.filter((r) => ["requested", "rejected", "approved"].includes(r.status));
+
   useEffect(() => {
     fetchMyTasks();
+    loadReturns();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // ==================== IMPROVED COMPLETION LOGIC ====================
@@ -312,6 +338,61 @@ const EngineerDashboard = () => {
         {/* His own work this week: hover a day for the details */}
         <WeekCharts engineer />
 
+        {/* device return: unlocked by the Super Admin after the work is completed */}
+        {toDo.length > 0 && (
+          <div className="space-y-3" data-testid="return-alerts">
+            {toDo.map((r) => (
+              <div key={r.id} className={`rounded-2xl border p-5 shadow-sm ${
+                r.status === "approved" ? "bg-emerald-50 border-emerald-300" : "bg-amber-50 border-amber-300"}`}>
+                <p className="font-semibold text-gray-900">
+                  {r.status === "approved"
+                    ? `🚚 ${t("Ready to dispatch")}: ${t("Project")} ${r.project_id}`
+                    : `📦 ${t("You have to return the devices now")}: ${t("Project")} ${r.project_id}`}
+                </p>
+                <p className="text-sm text-gray-700 mt-1">
+                  {t("Return to")}: {r.contact_name} · {r.contact_mobile} · {r.return_address}
+                </p>
+                <p className="text-sm text-gray-600">
+                  {t("Devices")}: {(r.devices || []).map((d) => `${d.model_number} (${d.imei})`).join(", ") || "—"}
+                </p>
+                {r.status === "rejected" && r.review_note && (
+                  <p className="text-sm text-red-700 mt-1">{t("Your last proof was rejected")}: {r.review_note}</p>
+                )}
+                {r.status === "approved" && (
+                  <p className="text-sm text-emerald-800 mt-1">
+                    {r.method === "courier"
+                      ? t("Approved. Send the devices by courier, then press Mark as dispatched and enter the courier company and tracking number.")
+                      : t("Approved. Hand over the devices, then press Mark as dispatched and enter who received them.")}
+                  </p>
+                )}
+                {r.status === "approved" && dispatchOf === r.id && (
+                  <div className="flex flex-wrap gap-2 mt-3" data-testid="dispatch-form">
+                    {r.method === "courier" ? (
+                      <>
+                        <input value={disp.courier_company} onChange={(e) => setDisp({ ...disp, courier_company: e.target.value })}
+                          placeholder={t("Courier company")} className="px-3 py-2 border border-gray-300 rounded-lg text-sm" />
+                        <input value={disp.tracking_number} onChange={(e) => setDisp({ ...disp, tracking_number: e.target.value })}
+                          placeholder={t("Tracking number")} className="px-3 py-2 border border-gray-300 rounded-lg text-sm" />
+                      </>
+                    ) : (
+                      <input value={disp.receiver_name} onChange={(e) => setDisp({ ...disp, receiver_name: e.target.value })}
+                        placeholder={t("Name of the person who received the devices")}
+                        className="px-3 py-2 border border-gray-300 rounded-lg text-sm" />
+                    )}
+                    <button onClick={() => markDispatched(r)} className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-semibold">
+                      {t("Confirm")}
+                    </button>
+                    <button onClick={() => setDispatchOf(null)} className="px-4 py-2 rounded-lg border border-gray-300 text-sm">
+                      {t("Cancel")}
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+        {retMsg && <div className="text-sm bg-blue-50 border border-blue-200 text-blue-800 rounded-lg px-4 py-2">{retMsg}</div>}
+
         {/* Quick Actions */}
         <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm">
           <h2 className="font-semibold text-lg mb-4 text-gray-800">Quick Actions</h2>
@@ -328,6 +409,23 @@ const EngineerDashboard = () => {
             >
               View Completed Tasks
             </button>
+            {toDo.map((r) => (r.status === "approved" ? (
+              <button key={r.id} onClick={() => { setDispatchOf(r.id); setRetMsg(""); setDisp({ courier_company: "", tracking_number: "", receiver_name: r.contact_name || "" }); }}
+                className="bg-emerald-600 text-white px-6 py-3 rounded-2xl hover:bg-emerald-700 font-medium transition-all">
+                🚚 {t("Mark as dispatched")} · {r.project_id}
+              </button>
+            ) : (
+              <button key={r.id} data-testid="return-button"
+                onClick={() => navigate(`/collect-device/${r.task_id}?kind=return&return=${r.id}`)}
+                className="bg-amber-500 text-white px-6 py-3 rounded-2xl hover:bg-amber-600 font-medium transition-all animate-pulse">
+                📦 {t("Return devices")} · {r.project_id}
+              </button>
+            )))}
+            {returns.filter((r) => ["submitted", "member_approved"].includes(r.status)).map((r) => (
+              <span key={r.id} className="px-6 py-3 rounded-2xl border border-gray-200 bg-gray-50 text-gray-500 font-medium">
+                ⏳ {t("Return proof being checked")} · {r.project_id}
+              </span>
+            ))}
           </div>
         </div>
 
@@ -388,7 +486,7 @@ const EngineerDashboard = () => {
                         <TimerBadge timer={task.timer} />
                       </div>
                       <div>
-                        <CustomerDeadline date={task.customer_deadline} was={task.customer_deadline_was} />
+                        <CustomerDeadline date={task.customer_deadline} was={task.customer_deadline_was} onHold={!!task.on_hold} />
                       </div>
                       {task.total_subtasks > 0 && (
                         <div className="flex justify-between">

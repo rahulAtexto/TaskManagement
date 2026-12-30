@@ -107,20 +107,6 @@ export default function ChangeEngineerModal({ task, onClose, onDone }) {
           </div>
         )}
 
-        <div className="space-y-2">
-          <label className="block text-sm font-medium text-gray-700">Return Details</label>
-          <select value={form.return_mode} onChange={(e) => setForm({ ...form, return_mode: e.target.value })} className={input}>
-            <option value="">Return Mode</option>
-            <option value="By Hand">By Hand</option>
-            <option value="Courier">Courier</option>
-          </select>
-          {[["return_address", "Address"], ["return_contact", "Contact Person Name"],
-            ["return_mobile", "Mobile Number"], ["return_email", "Email"]].map(([k, ph]) => (
-            <input key={k} placeholder={ph} value={form[k]}
-              onChange={(e) => setForm({ ...form, [k]: e.target.value })} className={input} />
-          ))}
-        </div>
-
         <div className="flex justify-end gap-3 pt-2">
           <button onClick={onClose} className="px-5 py-2 bg-gray-300 rounded-lg hover:bg-gray-400">Cancel</button>
           <button onClick={save} disabled={saving}

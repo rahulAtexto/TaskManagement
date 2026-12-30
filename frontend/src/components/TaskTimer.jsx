@@ -75,7 +75,22 @@ export function TimerBadge({ timer, className = "" }) {
 }
 
 /** The customer's deadline, red once it has passed. */
-export function CustomerDeadline({ date, was, className = "" }) {
+/** Red notice for a project stopped because its deadline passed. */
+export function OnHoldBanner({ hold, children }) {
+  const t = useT();
+  const { lang } = useI18n();
+  if (!hold) return null;
+  const d = new Date(hold.deadline + "T00:00:00").toLocaleDateString(lang === "zh" ? "zh-CN" : undefined);
+  return (
+    <div className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800" data-testid="on-hold-banner">
+      <p className="font-semibold">⏸ {t("On hold: the deadline passed")}</p>
+      <p>{t("The customer's deadline was {date}. No work can be done until the customer or the Super Admin sets a new deadline.", { date: d })}</p>
+      {children}
+    </div>
+  );
+}
+
+export function CustomerDeadline({ date, was, onHold, className = "" }) {
   const t = useT();
   const { lang } = useI18n();
   if (!date) return <span className={`text-sm text-gray-400 ${className}`}>{t("No customer deadline")}</span>;
@@ -85,6 +100,11 @@ export function CustomerDeadline({ date, was, className = "" }) {
     <span className={`text-sm ${late ? "text-red-600 font-semibold" : "text-gray-700"} ${className}`}>
       {t("Customer deadline: {date}", { date: d.toLocaleDateString(lang === "zh" ? "zh-CN" : undefined) })}
       {late && ` · ${t("passed")}`}
+      {onHold && (
+        <span className="ml-1 inline-block px-2 py-0.5 rounded-full bg-red-600 text-white text-[11px] font-semibold align-middle">
+          {t("On hold")}
+        </span>
+      )}
       {was && (
         <span className="block text-xs font-semibold text-amber-700">
           {t("Extended by customer (was {date})", {

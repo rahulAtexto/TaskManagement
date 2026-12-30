@@ -184,6 +184,12 @@ class Project(Base):
     deadline_original = Column(Date, nullable=True)
     deadline_extended_at = Column(DateTime, nullable=True)
 
+    # Super Admin setting: when the deadline passes, the work stops until the
+    # customer or the Super Admin sets a later deadline (see task_logic.hold_state)
+    hold_on_deadline = Column(Boolean, nullable=False, default=False, server_default="false")
+    # when the hold emails went out (cleared when the project is released)
+    on_hold_since = Column(DateTime, nullable=True)
+
 class ClientContactPerson(Base):
     __tablename__ = "ClientContactPerson"
 
@@ -428,6 +434,49 @@ class DeviceProof(Base):
     reviewed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     reviewed_at = Column(DateTime, nullable=True)
 
+    # return proofs only: which return request, and how the devices go back
+    return_id = Column(Integer, nullable=True, index=True)
+    method = Column(String(20), nullable=True)                # courier | hand
+    courier_company = Column(String(120), nullable=True)
+    tracking_number = Column(String(120), nullable=True)
+    receiver_name = Column(String(150), nullable=True)
+
+
+class DeviceReturn(Base):
+    """The Super Admin unlocks the device return for one engineer on one
+    project, once all that engineer's work there is completed. The engineer
+    records the return proof; the Tionix member and then the Super Admin
+    approve it; the engineer then marks the devices as dispatched.
+
+    status: requested -> submitted -> member_approved -> approved -> dispatched
+            (rejected: the engineer submits the proof again)"""
+    __tablename__ = "device_returns"
+
+    id = Column(Integer, primary_key=True, index=True)
+    project_id = Column(String(100), index=True, nullable=False)     # project title, like tasks
+    engineer_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    status = Column(String(20), nullable=False, default="requested")
+
+    requested_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    requested_at = Column(DateTime, default=datetime.utcnow)
+    return_address = Column(Text, nullable=False)
+    contact_name = Column(String(150), nullable=False)
+    contact_mobile = Column(String(30), nullable=False)
+    note = Column(Text, nullable=True)
+
+    proof_id = Column(Integer, nullable=True)                 # latest return proof
+    submitted_at = Column(DateTime, nullable=True)
+    member_reviewed_by = Column(Integer, nullable=True)
+    member_reviewed_at = Column(DateTime, nullable=True)
+    admin_reviewed_by = Column(Integer, nullable=True)
+    admin_reviewed_at = Column(DateTime, nullable=True)
+    review_note = Column(Text, nullable=True)                 # reason of the last rejection
+    member_skipped = Column(Boolean, default=False)           # the Super Admin approved directly
+
+    dispatched_at = Column(DateTime, nullable=True)
+    dispatch_tracking = Column(String(120), nullable=True)
+    dispatch_note = Column(Text, nullable=True)
+
 
 class CountryPricing(Base):
     """Default engineer rates per country, set by the Super Admin.
@@ -487,6 +536,15 @@ class LocationPing(Base):
     latitude = Column(Float, nullable=False)
     longitude = Column(Float, nullable=False)
     accuracy_m = Column(Float, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class EmailReminder(Base):
+    """One row per reminder email already sent (see reminders.py)."""
+    __tablename__ = "email_reminders"
+
+    id = Column(Integer, primary_key=True)
+    key = Column(String(200), nullable=False, unique=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
 

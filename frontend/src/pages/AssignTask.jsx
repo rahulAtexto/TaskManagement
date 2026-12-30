@@ -701,22 +701,6 @@ function TaskAssign() {
       .catch(() => setMembers([]));
   }, [isSuperAdmin]);
   const [rate, setRate] = useState("");
-  const [returnMode, setReturnMode] = useState("");
-  const [returnAddress, setReturnAddress] = useState("");
-  const [returnContact, setReturnContact] = useState("");
-  const [returnMobile, setReturnMobile] = useState("");
-  const [returnEmail, setReturnEmail] = useState("");
-  // Return Details: error text shown under each field
-  const [returnErrors, setReturnErrors] = useState({});
-  const validateReturn = () => {
-    const e = {};
-    // Return Details are optional; only check the format of what is filled in
-    const mobile = returnMobile.trim();
-    if (mobile && !/^\+?[\d\s-]{7,20}$/.test(mobile)) e.mobile = "Enter a valid mobile number";
-    if (returnEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(returnEmail.trim())) e.email = "Enter a valid email";
-    return e;
-  };
-  const clearReturnError = (k) => setReturnErrors((prev) => (prev[k] ? { ...prev, [k]: undefined } : prev));
   const [assignMessage, setAssignMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [permissions, setPermissions] = useState([]);
@@ -1054,9 +1038,7 @@ useEffect(() => {
 
   const handleAssign = async (e) => {
     e.preventDefault();
-    const retErr = validateReturn();
-    setReturnErrors(retErr);
-    if (!canAssignTask || !selectedEngineerId || Object.values(retErr).some(Boolean) || selectedSubtasks.length === 0) {
+    if (!canAssignTask || !selectedEngineerId || selectedSubtasks.length === 0) {
       alert("Please fill all required fields");
       return;
     }
@@ -1074,11 +1056,7 @@ useEffect(() => {
     payload.append("engineer_name", selectedEngineerName || "");
     if (isSuperAdmin && selectedMemberId) payload.append("member_id", parseInt(selectedMemberId));
     payload.append("test_rate", rate ? parseFloat(rate) : 0);
-    payload.append("return_mode", returnMode);
-    payload.append("return_address", returnAddress || "");
-    payload.append("return_contact", returnContact || "");
-    payload.append("return_mobile", returnMobile || "");
-    payload.append("return_email", returnEmail || "");
+    // return details are entered later, when the Super Admin unlocks the device return
     payload.append("test_type", derivedTestType);
     payload.append("additional_notes", additionalNotes || "");
     payload.append(
@@ -1105,12 +1083,6 @@ useEffect(() => {
       // Reset form
       setSelectedSubtasks([]);
       setTimerAmount("");
-      setReturnMode("");
-      setReturnAddress("");
-      setReturnContact("");
-      setReturnMobile("");
-      setReturnEmail("");
-      setReturnErrors({});
       setRate("");
       setSelectedEngineerId("");
       setSelectedEngineerName("");
@@ -1306,8 +1278,8 @@ useEffect(() => {
         {project && !isAlreadyAssigned && (
           <div className="grid md:grid-cols-2 gap-6">
 
-            {/* Engineer & Return Details (unchanged) */}
-            <div className="bg-white p-6 rounded-2xl shadow space-y-4">
+            {/* Engineer */}
+            <div className="md:col-span-2 bg-white p-6 rounded-2xl shadow space-y-4">
               <h3 className="font-semibold text-gray-700">Engineer Assignment <span className="text-red-500">*</span></h3>
               <select
                 value={selectedEngineerId}
@@ -1361,58 +1333,8 @@ useEffect(() => {
               )}
             </div>
 
-            <div className="bg-white p-6 rounded-2xl shadow space-y-4">
-              <h3 className="font-semibold text-gray-700">
-  Return Details <span className="text-xs font-normal text-gray-400">(optional)</span>
-</h3>
-
-{(() => {
-  const box = (k) => `w-full px-4 py-3 border rounded-xl ${returnErrors[k] ? "border-red-500" : "border-gray-300"}`;
-  const Err = ({ k }) => returnErrors[k] ? <p className="text-red-600 text-xs mt-1 font-medium">{t(returnErrors[k])}</p> : null;
-  const Lbl = ({ text, req }) => (
-    <label className="block text-sm font-medium text-gray-600 mb-1">
-      {t(text)} {req && <span className="text-red-500">*</span>}
-    </label>
-  );
-  return (
-    <>
-      <div>
-        <Lbl text="Return Mode" />
-        <select value={returnMode} onChange={e => { setReturnMode(e.target.value); clearReturnError("mode"); }} className={box("mode")}>
-          <option value="">Return Mode </option>
-          <option value="By Hand">By Hand</option>
-          <option value="Courier">Courier</option>
-        </select>
-        <Err k="mode" />
-      </div>
-      <div>
-        <Lbl text="Address" />
-        <input placeholder="Address" value={returnAddress}
-          onChange={e => { setReturnAddress(e.target.value); clearReturnError("address"); }} className={box("address")} />
-        <Err k="address" />
-      </div>
-      <div>
-        <Lbl text="Contact Person Name" />
-        <input placeholder="Contact Person Name" value={returnContact}
-          onChange={e => { setReturnContact(e.target.value); clearReturnError("contact"); }} className={box("contact")} />
-        <Err k="contact" />
-      </div>
-      <div>
-        <Lbl text="Mobile Number" />
-        <input placeholder="Mobile Number" maxLength={20} value={returnMobile}
-          onChange={e => { setReturnMobile(e.target.value); clearReturnError("mobile"); }} className={box("mobile")} />
-        <Err k="mobile" />
-      </div>
-      <div>
-        <Lbl text="Email" />
-        <input placeholder="Email" value={returnEmail}
-          onChange={e => { setReturnEmail(e.target.value); clearReturnError("email"); }} className={box("email")} />
-        <Err k="email" />
-      </div>
-    </>
-  );
-})()}
-            </div>
+            {/* Return details are no longer asked here: the Super Admin enters them
+                when unlocking the device return after the work is completed. */}
 
             {/* Subtasks with Category - NEW DESIGN */}
             <div className="md:col-span-2 bg-white p-6 rounded-2xl shadow">

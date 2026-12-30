@@ -1,7 +1,7 @@
 import uuid
 from pydantic import BaseModel
 
-from fastapi import APIRouter, Depends, HTTPException, status, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.responses import JSONResponse
 from schemas import StartSubtask, EndSubtask
@@ -23,6 +23,8 @@ import json
 import models
 import schemas
 import access
+import notifications
+import reminders
 import task_logic as tl
 from access import role_of, SUPERADMIN, MEMBER, ENGINEER, CLIENT
 from database import SessionLocal
@@ -312,6 +314,7 @@ def validate_member(db: Session, member_id: int):
 @router.post("/users", response_model=schemas.UserOut, status_code=201)
 def create_user(
     user: schemas.UserCreate,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
     _current: models.User = Depends(require_permission("user_add"))
 ):
@@ -366,6 +369,7 @@ def create_user(
 
     db.commit()
     db.refresh(new_user)
+    notifications.account_created(background, db, new_user)
 
     return new_user
 
@@ -455,6 +459,7 @@ def soft_delete_user(
 @router.post("/clients", response_model=schemas.ClientOut, status_code=201)
 def create_client(
     client: schemas.ClientCreate,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
     _current: models.User = Depends(require_permission("client_add"))
 ):
@@ -495,6 +500,7 @@ def create_client(
         db.rollback()
         raise HTTPException(400, "Duplicate value detected (likely username)")
 
+    notifications.account_created(background, db, new_client)
     return new_client
 
 
@@ -667,6 +673,7 @@ from sqlalchemy.orm import Session
 
 @router.post("/projects", status_code=201)
 async def create_project(
+    background: BackgroundTasks,
     project_id: str = Form(...),
     project_type: str = Form(...),
     service: Optional[str] = Form(None),        # typed by the user; empty = automatic
@@ -688,6 +695,7 @@ async def create_project(
 
     description: Optional[str] = Form(None),
     attachments: List[UploadFile] = File([]),
+    hold_on_deadline: Optional[str] = Form(None),   # Super Admin: stop the work when the deadline passes
 
     db: Session = Depends(get_db),
     current_user = Depends(get_current_user)
@@ -710,6 +718,8 @@ async def create_project(
             "project_date": project_date,
             "start_date": start_date,
             "deadline": deadline,
+            "hold_on_deadline": access.role_of(current_user) == SUPERADMIN
+                                and (hold_on_deadline or "").lower() in ("1", "true", "yes", "on"),
             "pickup_type": pickup_type,
             "contact_person": contact_person,
             "phone": phone,
@@ -763,6 +773,7 @@ async def create_project(
         db.add(project)
         db.commit()
         db.refresh(project)
+        notifications.project_created(background, db, project)
 
         return {
             "message": "Project created successfully",
@@ -818,6 +829,7 @@ def get_client_projects(
         row.update({
             "status": status, "is_completed": status == "completed",
             "deadline_was": p.deadline_original if p.deadline_original and p.deadline_original != p.deadline else None,
+            "on_hold": tl.hold_state(db, p, by_project.get(p.project_id, [])),
             # engineer's remarks and files: shown only after Tionix AND the Super Admin approved
             "engineer_remarks": work["remarks"],
             "documents": work["documents"],
@@ -850,6 +862,7 @@ class DeadlineExtension(BaseModel):
 def extend_project_deadline(
     project_id: str,
     body: DeadlineExtension,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
@@ -880,7 +893,11 @@ def extend_project_deadline(
         tl.log(db, t, "deadline_extended", current_user,
                f"{old.isoformat() if old else '-'} -> {new.isoformat()}")
     db.commit()
+    import deadline_hold
+    released = deadline_hold.release(db, project, background, by_customer=True)
+    notifications.deadline_changed(background, db, project, tl.working_tasks(db, project), released)
     return {
+        "released": released,
         "message": "Deadline extended",
         "deadline": project.deadline.isoformat(),
         "deadline_was": project.deadline_original.isoformat() if project.deadline_original else None,
@@ -1023,6 +1040,7 @@ def extend_project_deadline(
 #     }
 @router.post("/assign", status_code=201)
 async def assign_task(
+    background: BackgroundTasks,
     project_id: str = Form(...),
     engineer_id: int = Form(...),
     engineer_name: str = Form(""),
@@ -1053,6 +1071,7 @@ async def assign_task(
         ).first()
         if not project_row:
             raise HTTPException(status_code=404, detail="Project not found")
+        tl.ensure_not_on_hold(db, project_row.project_id)     # deadline passed: on hold
 
         engineer = access.users_query(db, current_user).filter(
             models.User.id == engineer_id,
@@ -1161,6 +1180,7 @@ async def assign_task(
         if timer_delta is not None:
             tl.log(db, assignment, "timer_start", current_user, tl.describe_delta(timer_delta))
             db.commit()
+            reminders.limit_changed(db, assignment)
 
         # Link Subtasks (by id when the page sends ids, so same-named subtasks stay distinct)
         if subtask_ids:
@@ -1187,6 +1207,7 @@ async def assign_task(
                     )
             db.commit()
 
+        notifications.task_assigned(background, db, assignment)
         return {
             "id": assignment.id,
             "stage": assignment.stage,
@@ -1996,6 +2017,7 @@ def get_assigned_tasks(
             "completion_status": a.completion_status,
             "customer_deadline": tl.customer_deadline(db, a.project_id),
             "customer_deadline_was": tl.customer_deadline_was(db, a.project_id),
+            "on_hold": tl.hold_for(db, a.project_id),   # deadline passed, work stopped
             "timer": tl.timer_info(a),
             "assigned_at": tl._iso(tl.assigned_at(db, a)),
             "project_type": proj.project_type if proj else None,
@@ -2145,6 +2167,7 @@ def get_my_tasks(db: Session = Depends(get_db), current_user = Depends(get_curre
             "deadline": tl.customer_deadline(db, task.project_id),   # the customer's deadline
             "customer_deadline": tl.customer_deadline(db, task.project_id),
             "customer_deadline_was": tl.customer_deadline_was(db, task.project_id),
+            "on_hold": tl.hold_for(db, task.project_id),   # deadline passed, work stopped
             "timer": tl.timer_info(task),
             "work_status": tl.work_status(db, task, prog),
             "completion_status": task.completion_status,
@@ -2619,6 +2642,7 @@ def get_task_for_perform(
 def start_project(task_id: int, db: Session = Depends(get_db), current_user = Depends(get_current_user)):
 
     task = access.get_assignment(db, current_user, task_id, roles=(SUPERADMIN, MEMBER))
+    tl.ensure_not_on_hold(db, task.project_id)            # deadline passed: on hold
 
     # The member must check the device-collection proof before work can start
     if access.stage_of(task) != "approved":
@@ -2664,7 +2688,8 @@ def start_project(task_id: int, db: Session = Depends(get_db), current_user = De
 
 @router.post("/tasks/{task_id}/accept")
 def accept_task(task_id: int, db: Session = Depends(get_db), current_user = Depends(get_current_user)):
-    access.get_assignment(db, current_user, task_id, roles=(ENGINEER,))
+    task = access.get_assignment(db, current_user, task_id, roles=(ENGINEER,))
+    tl.ensure_not_on_hold(db, task.project_id)            # deadline passed: on hold
 
     execution = db.query(models.ProjectExecution).filter(
         models.ProjectExecution.task_assignment_id == task_id,
@@ -2693,7 +2718,8 @@ def start_subtask(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user)
 ):
-    access.get_assignment(db, current_user, task_id, roles=(ENGINEER,))
+    task = access.get_assignment(db, current_user, task_id, roles=(ENGINEER,))
+    tl.ensure_not_on_hold(db, task.project_id)            # deadline passed: on hold
     # 🔹 Get active execution
     execution = db.query(models.ProjectExecution).filter(
         models.ProjectExecution.task_assignment_id == task_id,
@@ -3152,6 +3178,7 @@ def get_task_manage_list(
         task_data["timer"] = tl.timer_info(task)
         task_data["customer_deadline"] = tl.customer_deadline(db, task.project_id)
         task_data["customer_deadline_was"] = tl.customer_deadline_was(db, task.project_id)
+        task_data["on_hold"] = tl.hold_for(db, task.project_id)
 
         # Completed only when the member accepted it (older tasks: all subtasks done)
         if prog["is_completed"]:

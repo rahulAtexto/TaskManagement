@@ -1027,6 +1027,7 @@ function ProjectAdd() {
     attachments: [],
     other_description: "",
     service: "",
+    hold_on_deadline: false,
   });
 
   const [loading, setLoading] = useState(false);
@@ -1170,6 +1171,7 @@ function ProjectAdd() {
           project_date: p.project_date || "",
           start_date: p.start_date || "",
           deadline: p.deadline || "",
+          hold_on_deadline: !!p.hold_on_deadline,
           total_days_assigned: p.total_days_assigned ?? "",
           pickup_type: p.pickup_type || "hand",
           contact_person: p.contact_person || "",
@@ -1326,6 +1328,7 @@ function ProjectAdd() {
       payload.append("description", form.description || "");
       payload.append("service", form.service.trim());
       if (isAdmin) payload.append("client_id", form.client_id);
+      if (isAdmin) payload.append("hold_on_deadline", form.hold_on_deadline ? "true" : "false");
       payload.append("other_description", form.other_description || "");
 
       form.attachments.forEach(file => payload.append("attachments", file));
@@ -1519,7 +1522,22 @@ navigate(isAdmin ? "/project-inbox" : "/project-list");
 
             {renderInput("Project Date", "project_date", "date")}
             {renderInput("Start Date", "start_date", "date")}
-            {renderInput("Deadline", "deadline", "date")}
+            <div>
+              {renderInput("Deadline", "deadline", "date")}
+              {isAdmin && (
+                <label className="mt-2 flex items-start gap-2 text-sm text-gray-700 cursor-pointer" data-testid="hold-on-deadline">
+                  <input type="checkbox" className="mt-0.5 h-4 w-4 accent-red-600"
+                    checked={form.hold_on_deadline}
+                    onChange={(e) => setForm({ ...form, hold_on_deadline: e.target.checked })} />
+                  <span>
+                    Put the project on hold when the deadline passes
+                    <span className="block text-xs text-gray-500">
+                      No work can be done after the deadline until the customer or the Super Admin sets a new one.
+                    </span>
+                  </span>
+                </label>
+              )}
+            </div>
             {renderInput("Total Days Assigned", "total_days_assigned", "number")}
 
             <div>
