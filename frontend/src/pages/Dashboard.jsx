@@ -566,7 +566,13 @@ import WeekCharts from "../components/WeekCharts";
 import TopBar from "../components/TopBar";
 import { Link } from "react-router-dom";
 import { money } from "../utils/money";
+
+// "2026-12-31" as that day in every time zone (a plain date would be read as UTC)
+const dayOf = (d) => (d ? `${String(d).slice(0, 10)}T00:00:00` : null);
+
 function Dashboard() {
+  // A Tionix member sees the project's deadline, and no engineer / client column
+  const isMember = localStorage.getItem("role") === "member";
   const [projects, setProjects] = useState([]);
   const [assignedTasks, setAssignedTasks] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -894,9 +900,9 @@ function Dashboard() {
                 <thead>
                   <tr className="border-b border-gray-200 text-left">
                     <th className="py-4 px-4 font-medium text-gray-500">Project Title</th>
-                    <th className="py-4 px-4 font-medium text-gray-500">Engineer / Client</th>
+                    {!isMember && <th className="py-4 px-4 font-medium text-gray-500">Engineer / Client</th>}
                     <th className="py-4 px-4 font-medium text-gray-500">Rate / Type</th>
-                    <th className="py-4 px-4 font-medium text-gray-500">Date</th>
+                    <th className="py-4 px-4 font-medium text-gray-500">{isMember ? "Deadline" : "Date"}</th>
                     <th className="py-4 px-4 font-medium text-gray-500 text-center">Status</th>
                   </tr>
                 </thead>
@@ -904,14 +910,14 @@ function Dashboard() {
                   {/* Your table body remains the same - I kept it unchanged */}
                   {activeTab === "assigned" ? (
                     !Array.isArray(assignedTasks) || assignedTasks.length === 0 ? (
-                      <tr><td colSpan="5" className="py-12 text-center text-gray-500">No assigned tasks yet</td></tr>
+                      <tr><td colSpan={isMember ? 4 : 5} className="py-12 text-center text-gray-500">No assigned tasks yet</td></tr>
                     ) : (
                       assignedTasks.slice(0, 6).map((task) => {
-                        const dateField = task.assigned_at || task.assigned_date || task.created_at || task.updated_at;
+                        const dateField = isMember ? dayOf(task.customer_deadline) : task.assigned_at || task.assigned_date || task.created_at || task.updated_at;
                         return (
                           <tr key={task.id || task.project_id} className="hover:bg-gray-50 transition">
                             <td className="py-4 px-4 font-medium">{task.project_id}</td>
-                            <td className="py-4 px-4">{task.engineer_name || "—"}</td>
+                            {!isMember && <td className="py-4 px-4">{task.engineer_name || "—"}</td>}
                             <td className="py-4 px-4 font-semibold text-blue-600">{money(task, task.test_rate || task.rate)}</td>
                             <td className="py-4 px-4 text-sm text-gray-500">
                               {dateField ? new Date(dateField).toLocaleDateString('en-IN') : "—"}
@@ -933,17 +939,19 @@ function Dashboard() {
                       });
 
                       if (unassignedList.length === 0) {
-                        return <tr><td colSpan="5" className="py-12 text-center text-gray-500">No unassigned projects found</td></tr>;
+                        return <tr><td colSpan={isMember ? 4 : 5} className="py-12 text-center text-gray-500">No unassigned projects found</td></tr>;
                       }
 
                       return unassignedList.slice(0, 6).map((project) => {
-                        const dateField = project.deadline || project.project_date || project.created_at || project.start_date;
+                        const dateField = isMember ? dayOf(project.deadline) : project.deadline || project.project_date || project.created_at || project.start_date;
                         return (
                           <tr key={project.id || project.project_id} className="hover:bg-gray-50 transition">
                             <td className="py-4 px-4 font-medium">#{project.project_id || project.id}</td>
-                            <td className="py-4 px-4 text-gray-700">
-                              {project.client_id || project.contact_person || project.client_name || "—"}
-                            </td>
+                            {!isMember && (
+                              <td className="py-4 px-4 text-gray-700">
+                                {project.client_id || project.contact_person || project.client_name || "—"}
+                              </td>
+                            )}
                             <td className="py-4 px-4">{project.project_type || "—"}</td>
                             <td className="py-4 px-4 text-sm text-gray-500">
                               {dateField ? new Date(dateField).toLocaleDateString('en-IN') : "—"}
