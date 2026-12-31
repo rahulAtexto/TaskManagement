@@ -72,6 +72,9 @@ app.include_router(workflow_routes.router)
 from routes import return_routes          # device return after completion
 app.include_router(return_routes.router)
 
+from routes import password_routes        # forgot password / username
+app.include_router(password_routes.router)
+
 import deadline_hold          # puts projects on hold when their deadline passes
 deadline_hold.start()
 

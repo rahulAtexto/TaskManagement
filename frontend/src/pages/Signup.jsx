@@ -78,7 +78,7 @@ export default function Signup({ kind }) {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 via-white to-indigo-50 p-4">
+    <div className="app-min-height flex items-center justify-center bg-gradient-to-br from-blue-50 via-white to-indigo-50 p-4">
       <div className="w-full max-w-lg bg-white border border-gray-200 rounded-xl shadow-xl p-6">
         <div className="flex items-start justify-between gap-3 mb-5">
           <div>

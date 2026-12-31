@@ -1103,11 +1103,11 @@ useEffect(() => {
   };
 
   return (
-<div className="min-h-screen p-6 relative z-10">
+<div className="min-h-full p-1 sm:p-4 lg:p-6 relative z-10">
       <div className="max-w-6xl mx-auto space-y-6">
 
         {/* Header */}
-        <div className="bg-gradient-to-r from-blue-600 to-blue-500 text-white rounded-2xl p-8 shadow-lg">
+        <div className="bg-gradient-to-r from-blue-600 to-blue-500 text-white rounded-2xl p-4 sm:p-8 shadow-lg">
           <h2 className="text-3xl font-semibold">Assign Task</h2>
           <p className="text-sm opacity-90 mt-2">Assign engineers and subtasks efficiently</p>
         </div>
@@ -1338,7 +1338,7 @@ useEffect(() => {
 
             {/* Subtasks with Category - NEW DESIGN */}
             <div className="md:col-span-2 bg-white p-6 rounded-2xl shadow">
-              <div className="flex justify-between items-center mb-4">
+              <div className="flex flex-wrap gap-2 justify-between items-center mb-4">
                 <h3 className="font-semibold text-gray-700">Subtask Assignment <span className="text-red-500">*</span></h3>
                 <button onClick={handleSelectAll} className="text-blue-600 text-sm hover:underline">
                   {freeSubtasks.length > 0 && selectedSubtasks.length === freeSubtasks.length ? "Unselect All" : "Select All"}
@@ -1366,7 +1366,7 @@ useEffect(() => {
                             items.filter(s => !isTaken(s.id)).every(s => selectedSubtasks.includes(s.id)) ? "Unselect group" : "Select group"}
                         </button>
                       </div>
-                      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
                         {items.map(s => {
                           const on = selectedSubtasks.includes(s.id);
                           const takenBy = takenSubtasks[String(s.id)];

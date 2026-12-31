@@ -25,6 +25,7 @@ import re
 from urllib.parse import quote
 from decimal import Decimal, ROUND_HALF_UP
 
+from fastapi import HTTPException
 from sqlalchemy import func
 
 import models
@@ -110,7 +111,34 @@ def progress(db, task):
     }
 
 
-DEFAULT_CURRENCY = ("INR", "₹")     # tasks from before currencies were saved
+USD = ("USD", "$")                  # every rate is entered in US dollars
+LEGACY_CURRENCY = ("INR", "₹")      # rates from before currencies were saved
+
+
+def only_usd(code):
+    """Refuses any currency but USD (empty is fine: it becomes USD)."""
+    if code and code.strip().upper() != USD[0]:
+        raise HTTPException(400, "Only US dollars (USD) are accepted")
+
+
+def set_usd(db, engineer):
+    """The engineer's rates are in USD from now on. His older tasks keep the
+    currency they were agreed in, so their amounts stay right."""
+    old = engineer_currency(db, engineer) or LEGACY_CURRENCY
+    if engineer.id and old != USD:
+        db.query(models.TaskAssignment).filter(
+            models.TaskAssignment.engineer_id == engineer.id,
+            models.TaskAssignment.rate_currency.is_(None),
+        ).update({"rate_currency": old[0], "rate_currency_symbol": old[1]}, synchronize_session=False)
+    engineer.rate_currency, engineer.rate_currency_symbol = USD
+
+
+def ensure_usd_rates(db, engineer):
+    """New work needs a USD rate. An old rate in rupees must not be read as dollars."""
+    code = (engineer_currency(db, engineer) or LEGACY_CURRENCY)[0]
+    if code != USD[0]:
+        raise HTTPException(400, f"The rates of {engineer.name} are still in {code}. "
+                                 "Please enter them in USD first (User List > Edit).")
 
 
 def engineer_currency(db, user):
@@ -144,7 +172,7 @@ def currency_of(task):
         cur = engineer_currency(db, db.get(models.User, task.engineer_id))
         if cur:
             return cur
-    return DEFAULT_CURRENCY
+    return LEGACY_CURRENCY
 
 
 def currency_fields(task):
@@ -445,7 +473,6 @@ def ensure_not_on_hold(db, project_id):
     """Stop an action that adds work to a project on hold."""
     hold = hold_for(db, project_id)
     if hold:
-        from fastapi import HTTPException
         d = datetime.strptime(hold["deadline"], "%Y-%m-%d").strftime("%d %b %Y")
         raise HTTPException(status_code=409, detail=HOLD_MESSAGE.format(date=d))
 

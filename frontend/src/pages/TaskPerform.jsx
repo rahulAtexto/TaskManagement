@@ -1346,7 +1346,7 @@ const PerformTask = () => {
   if (loading) return <div className="min-h-screen flex items-center justify-center text-lg">Loading task...</div>;
 
   return (
-    <div className="min-h-screen p-6 relative z-10 bg-gray-50">
+    <div className="min-h-full p-1 sm:p-4 lg:p-6 relative z-10 bg-gray-50">
       <div className="max-w-5xl mx-auto space-y-6">
 
         {/* Back Button */}
@@ -1523,8 +1523,8 @@ const PerformTask = () => {
           <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
             <h2 className="text-xl font-semibold mb-5">Perform Subtask</h2>
 
-            <div className="border border-gray-200 rounded-xl overflow-hidden">
-              <table className="w-full">
+            <div className="border border-gray-200 rounded-xl overflow-x-auto">
+              <table className="w-full min-w-[40rem]">
                 <thead>
                   <tr className="bg-gray-50 border-b">
                     <th className="px-6 py-4 text-left text-sm font-medium text-gray-600">Subtask</th>
@@ -1606,7 +1606,7 @@ const PerformTask = () => {
             <p className="text-center py-12 text-gray-500">No subtasks completed yet.</p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full">
+              <table className="w-full min-w-[40rem]">
                 <thead>
                   <tr className="bg-gray-50 border-b">
                     <th className="px-6 py-4 text-left text-sm font-medium text-gray-600">Subtask</th>

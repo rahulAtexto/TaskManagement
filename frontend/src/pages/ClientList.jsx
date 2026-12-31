@@ -509,11 +509,11 @@ function ClientList() {
   }
 
   return (
-<div className="min-h-screen p-6 relative z-10">
+<div className="min-h-full p-1 sm:p-4 lg:p-6 relative z-10">
       <div className="max-w-7xl mx-auto space-y-6">
 
         {/* HEADER */}
-        <div className="bg-gradient-to-r from-blue-600 to-blue-400 text-white rounded-2xl p-6 shadow">
+        <div className="bg-gradient-to-r from-blue-600 to-blue-400 text-white rounded-2xl p-4 sm:p-6 shadow">
           <h2 className="text-2xl font-semibold">Client List</h2>
           <p className="text-sm opacity-90 mt-1">Manage all clients</p>
         </div>
@@ -591,8 +591,8 @@ function ClientList() {
 
       {/* EDIT MODAL */}
       {editingClientId && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6 space-y-4">
+        <div className="fixed inset-0 p-4 bg-black/50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-4">
             <h2 className="text-xl font-semibold">Edit Client</h2>
 
             <div className="grid grid-cols-1 gap-4">
@@ -624,11 +624,11 @@ function ClientList() {
                 className="w-full px-3 py-2 border rounded-lg bg-gray-50"
                 placeholder="Address"
               />
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <input type="text" value={form.pincode} onChange={(e) => setForm({ ...form, pincode: e.target.value })} className="w-full px-3 py-2 border rounded-lg bg-gray-50" placeholder="Pincode" />
                 <input type="text" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} className="w-full px-3 py-2 border rounded-lg bg-gray-50" placeholder="City" />
               </div>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <input type="text" value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} className="w-full px-3 py-2 border rounded-lg bg-gray-50" placeholder="State" />
                 <input type="text" value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })} className="w-full px-3 py-2 border rounded-lg bg-gray-50" placeholder="Country" />
               </div>

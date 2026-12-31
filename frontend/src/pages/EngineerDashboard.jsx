@@ -261,14 +261,14 @@ const EngineerDashboard = () => {
 
   if (error) {
     return (
-      <div className="min-h-screen p-8 text-red-600 flex items-center justify-center">
+      <div className="min-h-full p-1 sm:p-4 lg:p-6 text-red-600 flex items-center justify-center">
         {error}
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen p-6 relative z-10 space-y-6">
+    <div className="min-h-full p-1 sm:p-4 lg:p-6 relative z-10 space-y-6">
       {/* TopBar */}
       <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
         <TopBar />
@@ -461,7 +461,7 @@ const EngineerDashboard = () => {
                   className="bg-white border border-gray-100 rounded-3xl shadow-sm hover:shadow-xl transition-all duration-300 overflow-hidden"
                 >
                   <div className="p-6">
-                    <div className="flex justify-between items-start mb-5">
+                    <div className="flex flex-wrap gap-2 justify-between items-start mb-5">
                       <div>
                         <h3 className="font-semibold text-2xl text-gray-900">{task.project_id}</h3>
                         <p className="text-sm text-gray-500 mt-1 line-clamp-1">

@@ -30,6 +30,7 @@ import TaskReport from "./pages/TaskReport.jsx";
 import SubtleBackground from "./components/SubtleBackground.jsx";
 import Footer from "./components/Footer";
 import Signup from "./pages/Signup.jsx";
+import ForgotPassword from "./pages/ForgotPassword.jsx";
 import Signups from "./pages/Signups.jsx";
 import CountryPricing from "./pages/CountryPricing.jsx";
 import ProjectInbox from "./pages/ProjectInbox.jsx";
@@ -95,6 +96,9 @@ function App() {
           {/* Public sign-up (stays pending until the Super Admin approves) */}
           <Route path="/signup/customer" element={<Signup kind="customer" />} />
           <Route path="/signup/engineer" element={<Signup kind="engineer" />} />
+
+          {/* Forgot password / username (works for every role) */}
+          <Route path="/forgot" element={<ForgotPassword />} />
 
           {/* Login Route */}
           <Route

@@ -1299,11 +1299,11 @@ const dropdownRef = useRef(null);
   const renderRemark = (remark) => remark ? <span className="break-words">{remark}</span> : <span className="text-gray-400">—</span>;
 
   return (
-<div className="min-h-screen p-6 relative z-10">
+<div className="min-h-full p-1 sm:p-4 lg:p-6 relative z-10">
       <div className="max-w-6xl mx-auto space-y-6">
 
         {/* Blue Header - Matching TaskAssign Style */}
-        <div className="bg-gradient-to-r from-blue-600 to-blue-500 text-white rounded-2xl p-8 shadow">
+        <div className="bg-gradient-to-r from-blue-600 to-blue-500 text-white rounded-2xl p-4 sm:p-8 shadow">
           <h2 className="text-3xl font-semibold">Task Management</h2>
           <p className="text-blue-100 mt-1">Monitor and control active task execution</p>
         </div>
@@ -1404,7 +1404,7 @@ const dropdownRef = useRef(null);
                 </div>
 
                 {showProjectDetails && (
-                  <div className="p-6 grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
+                  <div className="p-6 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 text-sm">
                     {[
                       ["Project Title", project.project_id],
                       ["Type", project.project_type],
@@ -1431,7 +1431,7 @@ const dropdownRef = useRef(null);
               const done = list.filter((s) => s.done).length;
               return (
                 <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
-                  <div className="flex justify-between items-center mb-3">
+                  <div className="flex flex-wrap gap-2 justify-between items-center mb-3">
                     <h3 className="font-semibold text-gray-800">Subtasks</h3>
                     <span className="text-sm text-gray-500">{done} of {list.length} done</span>
                   </div>
@@ -1473,7 +1473,7 @@ const dropdownRef = useRef(null);
 
             {/* Compact Subtask Log */}
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
-              <div className="flex justify-between items-center mb-5">
+              <div className="flex flex-wrap gap-2 justify-between items-center mb-5">
                 <h3 className="text-lg font-semibold text-gray-800">Performance Log</h3>
                 <button
                   onClick={refreshLogs}
@@ -1534,7 +1534,7 @@ const dropdownRef = useRef(null);
         {toasts.map((toast) => (
           <div
             key={toast.id}
-            className={`w-80 bg-white rounded-2xl shadow-xl border-l-4 overflow-hidden ${
+            className={`w-80 max-w-[90vw] bg-white rounded-2xl shadow-xl border-l-4 overflow-hidden ${
               toast.type === "success" ? "border-l-emerald-500" : "border-l-red-500"
             }`}
           >

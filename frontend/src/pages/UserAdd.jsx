@@ -318,6 +318,7 @@
 import { useEffect, useState, useMemo } from "react";
 import axios from "axios";
 import { usePopup } from "../utils/PopupContext";
+import { USD, isUsd } from "../utils/money";
 import { validateUserForm } from "../utils/validation";
 import { useNavigate } from "react-router-dom";
 import PasswordInput from "../components/PasswordInput";
@@ -331,8 +332,7 @@ function UserAdd() {
 
   const [country, setCountry] = useState(null);       // {id, name, ...} from CountrySelect
   const [countryKey, setCountryKey] = useState(0);    // remount to clear it after saving
-  // engineer rates: filled from the Super Admin's country pricing, still editable
-  const [rateCurrency, setRateCurrency] = useState({ code: "", symbol: "" });
+  // engineer rates (USD): filled from the Super Admin's country pricing, still editable
   const [priceNote, setPriceNote] = useState("");
   const [form, setForm] = useState({
     name: "",
@@ -382,17 +382,13 @@ function UserAdd() {
     }).then((res) => {
       if (cancelled) return;
       const p = (res.data || [])[0];
-      if (p) {
+      if (p && isUsd(p.currency)) {
         setForm((f) => ({ ...f, ft_test_rate_per_day: String(p.ft_test_rate), retest_rate_per_day: String(p.retest_rate) }));
-        setRateCurrency({ code: p.currency, symbol: p.currency_symbol || "" });
         setPriceNote(`Rates filled in from the pricing for ${p.country}. You can change them for this engineer.`);
       } else {
-        setRateCurrency({ code: country.currency || "", symbol: country.currency_symbol || "" });
-        setPriceNote(`No pricing is set for ${country.name} yet. Please enter the rates.`);
+        setPriceNote(`No USD pricing is set for ${country.name} yet. Please enter the rates in USD.`);
       }
-    }).catch(() => {
-      if (!cancelled) setRateCurrency({ code: country.currency || "", symbol: country.currency_symbol || "" });
-    });
+    }).catch(() => {});
     return () => { cancelled = true; };
   }, [country, form.user_type]);
 
@@ -469,8 +465,7 @@ function UserAdd() {
         is_active: form.is_active,
         manager_id: form.user_type === "engineer" && form.manager_id ? Number(form.manager_id) : null,
         country: country?.name || null,
-        rate_currency: form.user_type === "engineer" ? (rateCurrency.code || null) : null,
-        rate_currency_symbol: form.user_type === "engineer" ? (rateCurrency.symbol || null) : null,
+        rate_currency: form.user_type === "engineer" ? USD.code : null,
         permissions: form.user_type === "engineer" ? [] : selectedPermissions
       };
 
@@ -488,7 +483,6 @@ function UserAdd() {
       setSelectedPermissions([]);
       setCountry(null);
       setCountryKey((k) => k + 1);
-      setRateCurrency({ code: "", symbol: "" });
       setPriceNote("");
       navigate("/user-list");
 
@@ -565,11 +559,11 @@ function UserAdd() {
   };
 
   return (
-    <div className="min-h-screen p-6 relative z-10">
+    <div className="min-h-full p-1 sm:p-4 lg:p-6 relative z-10">
       <div className="max-w-5xl mx-auto space-y-6">
 
         {/* Header */}
-        <div className="bg-gradient-to-r from-blue-600 to-blue-400 text-white rounded-2xl p-6 shadow">
+        <div className="bg-gradient-to-r from-blue-600 to-blue-400 text-white rounded-2xl p-4 sm:p-6 shadow">
           <h2 className="text-2xl font-semibold">Create User</h2>
           <p className="text-sm opacity-90 mt-1">Fill all required fields to create a new user</p>
         </div>
@@ -666,9 +660,9 @@ function UserAdd() {
                   <div key={key} className="space-y-1">
                     <label className="text-sm font-medium text-gray-600">{label}</label>
                     <div className="flex items-stretch">
-                      <span title={rateCurrency.code || "Choose the country to set the currency"}
+                      <span title={USD.code}
                         className="px-3 flex items-center justify-center min-w-[52px] rounded-l-lg border border-r-0 border-gray-300 bg-gray-100 text-sm font-semibold text-gray-700">
-                        {rateCurrency.symbol || rateCurrency.code || "¤"}
+                        {USD.symbol}
                       </span>
                       <input
                         type="number" min="0" step="any"
@@ -679,7 +673,7 @@ function UserAdd() {
                         disabled={!canAdd}
                       />
                     </div>
-                    {rateCurrency.code && <p className="text-[11px] text-gray-500">{rateCurrency.code}</p>}
+                    <p className="text-[11px] text-gray-500">{USD.code}</p>
                     {fieldErrors[key] && <p className="text-xs text-red-600">{fieldErrors[key]}</p>}
                   </div>
                 ))}

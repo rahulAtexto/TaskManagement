@@ -265,7 +265,7 @@ const pages =
   const displayRole = t(ROLE_LABELS[role] || "User");
 
   return (
-    <div className="bg-gradient-to-r from-blue-600 to-blue-400 text-white rounded-2xl p-6 shadow flex items-center justify-between relative z-10">
+    <div className="bg-gradient-to-r from-blue-600 to-blue-400 text-white rounded-2xl p-4 sm:p-6 shadow flex flex-wrap items-center justify-between gap-3 relative z-10">
       {/* LEFT SECTION */}
       <div>
         <h1 className="text-xl font-semibold">{t("Dashboard")}</h1>
@@ -273,10 +273,10 @@ const pages =
       </div>
 
       {/* RIGHT SECTION */}
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-3 lg:gap-4 min-w-0">
         {/* SEARCH BAR WITH DROPDOWN */}
         <div className="relative" ref={searchRef}>
-          <form onSubmit={handleSearchSubmit} className="hidden md:flex items-center bg-white/10 backdrop-blur-md px-3 py-2 rounded-xl border border-white/10 w-80">
+          <form onSubmit={handleSearchSubmit} className="hidden lg:flex items-center bg-white/10 backdrop-blur-md px-3 py-2 rounded-xl border border-white/10 w-56 xl:w-80">
             <Search size={16} className="text-blue-100" />
             <input
               type="text"
@@ -309,10 +309,10 @@ const pages =
 
         {/* USER CARD */}
         <div className="flex items-center gap-3 bg-white/10 backdrop-blur-md px-3 py-2 rounded-xl border border-white/10">
-          <div className="w-9 h-9 rounded-full bg-white text-blue-600 flex items-center justify-center text-sm font-semibold shadow">
+          <div className="w-9 h-9 shrink-0 rounded-full bg-white text-blue-600 flex items-center justify-center text-sm font-semibold shadow">
             {displayName.charAt(0).toUpperCase()}
           </div>
-          <div className="text-sm leading-tight">
+          <div className="text-sm leading-tight min-w-0">
             <p className="font-medium text-white">{displayName}</p>
             <p className="text-blue-100 text-xs">{displayRole}</p>
           </div>

@@ -474,10 +474,10 @@ function TaskAssignList() {
 
 
   return (
-<div className="min-h-screen p-6 relative z-10">
+<div className="min-h-full p-1 sm:p-4 lg:p-6 relative z-10">
       <div className="max-w-7xl mx-auto space-y-6">
         {/* Header - Same as UserList */}
-        <div className="bg-gradient-to-r from-blue-600 to-blue-400 text-white rounded-2xl p-6 shadow flex items-center justify-between">
+        <div className="bg-gradient-to-r from-blue-600 to-blue-400 text-white rounded-2xl p-4 sm:p-6 shadow flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="text-2xl font-semibold">Task Assignment List</h2>
             <p className="text-sm opacity-90 mt-1">
@@ -486,10 +486,10 @@ function TaskAssignList() {
           </div>
 
           {/* Premium Toggle on the right side */}
-          <div className="inline-flex bg-white/20 backdrop-blur-md rounded-2xl p-1 border border-white/30">
+          <div className="inline-flex flex-wrap max-w-full bg-white/20 backdrop-blur-md rounded-2xl p-1 border border-white/30">
             <button
               onClick={() => setActiveTab("unassigned")}
-              className={`px-7 py-3 rounded-xl font-medium transition-all text-sm ${
+              className={`px-3 sm:px-7 py-3 rounded-xl font-medium transition-all text-sm ${
                 activeTab === "unassigned"
                   ? "bg-white text-blue-700 shadow"
                   : "text-white hover:bg-white/30"
@@ -499,7 +499,7 @@ function TaskAssignList() {
             </button>
             <button
               onClick={() => setActiveTab("assigned")}
-              className={`px-7 py-3 rounded-xl font-medium transition-all text-sm ${
+              className={`px-3 sm:px-7 py-3 rounded-xl font-medium transition-all text-sm ${
                 activeTab === "assigned"
                   ? "bg-white text-blue-700 shadow"
                   : "text-white hover:bg-white/30"

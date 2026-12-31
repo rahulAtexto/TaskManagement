@@ -113,6 +113,8 @@ Emails are sent through Twilio SendGrid when:
 | The engineer presses *I have completed* | The task's Tionix member |
 | The work is sent back for correction | The engineer, with the reason |
 | The Super Admin gives the final approval | The engineer and the member |
+| Someone uses *Forgot password* or *Forgot username* | That person (a code and their login ID) |
+| A password was changed with that code | That person |
 | Someone signs up | That person (confirmation) and the Super Admin (alert) |
 | A sign-up is approved or rejected | That customer or engineer |
 | Tionix creates an account for someone | That person (login ID, never the password) |
@@ -152,6 +154,34 @@ running. Each goes out once; a new deadline or time limit starts them again. Wor
 Customers added by Tionix get their emails at the first contact person with an email address.
 
 Tests: `python -m unittest discover tests` in `backend`.
+
+## Forgot password / username
+
+On the login page, everyone (Super Admin, Tionix member, engineer, customer) can press *Forgot password?* or
+*Forgot username?*, enter the email of their account and get a 6-digit code. The code shows the username and lets them
+choose a new password. Old passwords can't be shown: only a one-way hash is stored.
+
+- Emails must be turned on (above). Accounts without an email address must ask Tionix; a customer added by Tionix uses
+  the email of the first contact person.
+- A code works once, for 10 minutes, and stops after 5 wrong tries. A new one can be sent every minute, at most 5 an hour.
+- The page never says whether an email address has an account.
+
+## Currency: US dollars only
+
+Country pricing, engineers' rates, new tasks and their reports are in USD. Amounts saved earlier in another currency
+are **not** relabelled (2000 rupees are not 2000 dollars): they keep their currency and are marked *enter in USD*. An
+engineer can't get new tasks until both rates are entered in USD (User List > Edit).
+
+To convert everything at once, old tasks and reports included, choose the exchange rates (what one dollar is worth) and run
+this in `backend`. It only shows the changes until you add `--apply`. Back up the database first.
+```
+python convert_to_usd.py INR=90 CNY=7.1
+```
+
+## Screen sizes
+
+Phone: the menu opens from the button at the top. Tablet: a narrow icon menu that opens over the page. Laptop, PC and TV:
+the menu sits beside the page, and everything grows on screens from 1920 pixels wide. Wide tables scroll sideways.
 
 ## Deadline hold
 

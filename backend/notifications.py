@@ -84,6 +84,29 @@ def account_approved(background, account):
     ))
 
 
+def login_help(background, email, logins, code, minutes):
+    """Forgot password / username -> the person who asked, with a code and their login ID(s)."""
+    _queue(background, "login-help", lambda: (
+        [(None, email)],
+        "Your Tionix login code",
+        [f"Your code is: {code}",
+         f"It works for {minutes} minutes. Enter it on the website to choose a new password.",
+         ("Your login ID: " if len(logins) == 1 else "Your login IDs: ") + ", ".join(logins),
+         "Never give this code to anyone. If you did not ask for it, you can ignore this email; "
+         "your password stays the same."],
+    ))
+
+
+def password_changed(background, email, login):
+    """Password changed with an emailed code -> that person."""
+    _queue(background, "password-changed", lambda: (
+        [(None, email)],
+        "Your Tionix password was changed",
+        [f"The password of {login} was just changed.",
+         "If this was not you, please contact Tionix right away."],
+    ))
+
+
 def signup_received(background, db, account):
     """New sign-up -> a confirmation to that person, and an alert to the Super Admin."""
     # Anyone can type any address on the public form, so the confirmation

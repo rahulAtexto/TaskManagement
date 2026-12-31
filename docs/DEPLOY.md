@@ -107,6 +107,17 @@ systemctl reload apache2
 ```
 Open https://tionixone.com and press **Ctrl+F5**.
 
+### First deploy with USD-only rates
+Old rates in rupees or other currencies keep their currency until they are entered in USD, and those engineers
+can't get new tasks until then. Either edit them in the User List and Country pricing, or convert everything
+(engineers, pricing, old tasks) at exchange rates you choose. After the backup in B, look first, then save:
+```bash
+cd /var/www/Taskmanagement/backend && venv/bin/python convert_to_usd.py INR=<rupees per dollar>
+```
+```bash
+cd /var/www/Taskmanagement/backend && venv/bin/python convert_to_usd.py INR=<rupees per dollar> --apply
+```
+
 ---
 
 ## F. Test the emails

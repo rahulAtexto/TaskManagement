@@ -19,3 +19,38 @@
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* ---------- every screen size ---------- */
+
+/* Full height, also when a phone shows or hides its address bar. Older TV
+   browsers do not know dvh and use the first line. */
+.app-height { height: 100vh; height: 100dvh; }
+.app-min-height { min-height: 100vh; min-height: 100dvh; }
+
+/* Big monitors and TVs: every size in the app follows this one */
+@media (min-width: 1920px) { html { font-size: 112.5%; } }
+@media (min-width: 2560px) { html { font-size: 137.5%; } }
+@media (min-width: 3840px) { html { font-size: 200%; } }
+
+/* iPhones zoom in on a box with small text and stay zoomed in */
+@media (max-width: 767px) and (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px !important; }
+}
+
+/* Wide tables scroll sideways: show it, and keep that scroll inside the table */
+.overflow-x-auto {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+.overflow-x-auto::-webkit-scrollbar { display: block; height: 8px; }
+.overflow-x-auto::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+
+/* Long project names (no spaces) wrap instead of running off the screen */
+body { overflow-wrap: break-word; }
+#root h1, #root h2, #root h3 { overflow-wrap: anywhere; }
+
+/* TV remote and keyboard: show where you are */
+:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.theme-red :focus-visible { outline-color: #dc2626; }

@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { useT, useI18n, LanguageSwitcher } from "../i18n";
 
-function Sidebar({ role, isCollapsed, setIsCollapsed }) {
+function Sidebar({ role, isCollapsed, setIsCollapsed, isDesktop }) {
 
   const [taskManagerOpen, setTaskManagerOpen] = useState(false);
   const [userOpen, setUserOpen] = useState(false);
@@ -55,10 +55,17 @@ function Sidebar({ role, isCollapsed, setIsCollapsed }) {
     }
   };
 
+  // Phone and tablet: the open menu lies over the page, so close it after a choice.
+  // (In the narrow icon menu a click only opens the menu, see handleIconClick.)
+  const closeAfterLink = (e) => {
+    if (!isDesktop && !isCollapsed && e.target.closest("a")) setIsCollapsed(true);
+  };
+
   return (
     <div
-      className={`fixed left-0 top-0 h-screen z-50 transition-all duration-300 ${
-        isCollapsed ? "w-16" : "w-64"
+      onClick={closeAfterLink}
+      className={`fixed left-0 top-0 app-height z-50 transition-all duration-300 ${
+        isCollapsed ? "w-16 max-md:invisible max-md:-translate-x-full" : "w-64 max-w-[85vw]"
       } text-sm`}
     >
       <div className="h-full bg-white border-r border-gray-200 shadow-sm flex flex-col overflow-y-auto scrollbar-hide">
@@ -74,6 +81,7 @@ function Sidebar({ role, isCollapsed, setIsCollapsed }) {
 
           <button
             onClick={toggleCollapse}
+            aria-label={isCollapsed ? t("Open menu") : t("Close menu")}
             className="p-1.5 rounded-lg hover:bg-gray-100"
           >
             {isCollapsed ? "›" : "‹"}

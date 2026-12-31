@@ -287,8 +287,7 @@ class EngineerApproval(BaseModel):
     manager_id: int
     ft_test_rate_per_day: float
     retest_rate_per_day: float
-    rate_currency: Optional[str] = None
-    rate_currency_symbol: Optional[str] = None
+    rate_currency: Optional[str] = None     # USD only
 
 
 @router.post("/signups/customer/{client_id}/approve")
@@ -317,17 +316,11 @@ def approve_engineer(user_pk: int, body: EngineerApproval, background: Backgroun
         raise HTTPException(400, "Please choose a valid Tionix member")
     if body.ft_test_rate_per_day <= 0 or body.retest_rate_per_day <= 0:
         raise HTTPException(400, "Rates must be greater than 0")
+    tl.only_usd(body.rate_currency)
     u.manager_id = member.id
     u.ft_test_rate_per_day = body.ft_test_rate_per_day
     u.retest_rate_per_day = body.retest_rate_per_day
-    # rates are in the currency of the engineer's country pricing (if set)
-    price = db.query(models.CountryPricing).filter(
-        func.lower(models.CountryPricing.country) == (u.country or "").strip().lower()).first() if u.country else None
-    if body.rate_currency:
-        u.rate_currency = body.rate_currency.strip().upper()[:10]
-        u.rate_currency_symbol = (body.rate_currency_symbol or "").strip()[:10] or None
-    elif price:
-        u.rate_currency, u.rate_currency_symbol = price.currency, price.currency_symbol
+    tl.set_usd(db, u)
     newly_approved = access.status_of(u) != access.ACTIVE
     u.status = access.ACTIVE
     u.is_active = True
@@ -870,8 +863,7 @@ def proof_device_photo(proof_id: int, item_id: int, db: Session = Depends(get_db
 # ───────────────────────── country pricing ─────────────────────────
 class CountryPriceIn(BaseModel):
     country: str
-    currency: str
-    currency_symbol: Optional[str] = None
+    currency: Optional[str] = None          # USD only
     ft_test_rate: float
     retest_rate: float
 
@@ -896,14 +888,12 @@ def list_country_pricing(country: Optional[str] = None, db: Session = Depends(ge
 @router.put("/country-pricing")
 def save_country_pricing(body: CountryPriceIn, db: Session = Depends(get_db),
                          current_user=Depends(get_current_user)):
-    """Add a country or change its rates. Engineers created earlier keep their own rates."""
+    """Add a country or change its rates (always USD). Engineers created earlier keep their own rates."""
     access.require_role(current_user, SUPERADMIN)
     country = body.country.strip()[:100]
-    currency = body.currency.strip().upper()[:10]
     if not country:
         raise HTTPException(400, "Please choose the country")
-    if not re.fullmatch(r"[A-Z]{2,10}", currency):
-        raise HTTPException(400, "Currency must be a code like INR, CNY or USD")
+    tl.only_usd(body.currency)
     if not (body.ft_test_rate > 0 and body.retest_rate > 0):
         raise HTTPException(400, "Both rates must be more than 0")
     row = db.query(models.CountryPricing).filter(
@@ -911,8 +901,7 @@ def save_country_pricing(body: CountryPriceIn, db: Session = Depends(get_db),
     if not row:
         row = models.CountryPricing(country=country)
         db.add(row)
-    row.currency = currency
-    row.currency_symbol = (body.currency_symbol or "").strip()[:10] or None
+    row.currency, row.currency_symbol = tl.USD
     row.ft_test_rate = round(body.ft_test_rate, 2)
     row.retest_rate = round(body.retest_rate, 2)
     row.updated_by = current_user.id
@@ -1545,6 +1534,7 @@ def reassign_task(task_id: int, body: TaskReassign, background: BackgroundTasks,
     ).first()
     if not new:
         raise HTTPException(400, "Please choose a valid active engineer")
+    tl.ensure_usd_rates(db, new)
     busy_on = tl.busy_engineers(db).get(new.id)
     if busy_on is not None:
         raise HTTPException(400, f"{new.name} is still working on project {busy_on}. "
@@ -1573,7 +1563,7 @@ def reassign_task(task_id: int, body: TaskReassign, background: BackgroundTasks,
     task.engineer_id = new.id
     task.engineer_name = new.name
     task.test_rate = _rate_for(new, project)
-    task.rate_currency, task.rate_currency_symbol = tl.engineer_currency(db, new) or (None, None)
+    task.rate_currency, task.rate_currency_symbol = tl.USD
     task.stage = stage
     for k, v in ret.items():
         setattr(task, k, v)

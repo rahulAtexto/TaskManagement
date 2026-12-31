@@ -711,7 +711,7 @@ function Dashboard() {
 
 
   return (
-    <div className="min-h-screen p-6 relative z-10">
+    <div className="min-h-full p-1 sm:p-4 lg:p-6 relative z-10">
       <div className="max-w-7xl mx-auto space-y-8">
 <div className="max-w-7xl mx-auto space-y-8">
   <TopBar />
@@ -724,12 +724,12 @@ function Dashboard() {
               <p className="text-sm text-gray-500 mt-1">Project performance summary</p>
             </div>
 
-            <div className="inline-flex bg-[#f3f6fb] rounded-xl border border-[#e5e7eb] p-1">
+            <div className="inline-flex flex-wrap max-w-full bg-[#f3f6fb] rounded-xl border border-[#e5e7eb] p-1">
               {["weekly", "monthly", "yearly", "all"].map((period) => (
                 <button
                   key={period}
                   onClick={() => setTimePeriod(period)}
-                  className={`px-5 py-2 text-sm font-medium rounded-lg transition-all ${
+                  className={`px-3 sm:px-5 py-2 text-sm font-medium rounded-lg transition-all ${
                     timePeriod === period
                       ? "bg-blue-600 text-white shadow-sm"
                       : "text-gray-600 hover:bg-white"
@@ -741,7 +741,7 @@ function Dashboard() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 lg:grid-cols-5 gap-6">
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-6">
             <div className="bg-gradient-to-br from-blue-50 to-white border border-blue-100 rounded-2xl p-6 hover:border-blue-200 transition-all">
               <div className="flex items-start justify-between">
                 <div>

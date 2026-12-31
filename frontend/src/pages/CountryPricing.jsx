@@ -3,11 +3,19 @@ import axios from "axios";
 import CountryPicker from "../components/CountryPicker";
 import { useT } from "../i18n";
 import { authHeaders, errorText } from "../utils/auth";
+import { USD, isUsd, money } from "../utils/money";
 
-const EMPTY = { country: "", currency: "", currency_symbol: "", ft_test_rate: "", retest_rate: "" };
+const EMPTY = { country: "", ft_test_rate: "", retest_rate: "" };
+
+// A price from before "USD only" must be typed again: 2000 rupees are not 2000 dollars.
+const toForm = (r) => ({
+  country: r.country,
+  ft_test_rate: isUsd(r.currency) ? String(r.ft_test_rate) : "",
+  retest_rate: isUsd(r.currency) ? String(r.retest_rate) : "",
+});
 
 /**
- * Super Admin: default engineer rates per country (field test and retest, per day).
+ * Super Admin: default engineer rates per country (field test and retest, per day), in USD.
  * When a new engineer is added and his country is chosen, these rates are
  * filled in automatically. They can still be changed for that engineer.
  */
@@ -34,18 +42,17 @@ export default function CountryPricing() {
     const existing = rows.find((r) => r.country.toLowerCase() === c.name.toLowerCase());
     if (existing) {
       setEditing(true);
-      setForm({ ...existing, ft_test_rate: String(existing.ft_test_rate), retest_rate: String(existing.retest_rate) });
+      setForm(toForm(existing));
     } else {
-      // the country's own currency is suggested; it can be changed
       setEditing(false);
-      setForm((f) => ({ ...f, country: c.name, currency: c.currency || "", currency_symbol: c.currency_symbol || "" }));
+      setForm((f) => ({ ...f, country: c.name }));
     }
   };
 
   const edit = (r) => {
     setEditing(true);
     setMsg(""); setError("");
-    setForm({ ...r, ft_test_rate: String(r.ft_test_rate), retest_rate: String(r.retest_rate) });
+    setForm(toForm(r));
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -55,13 +62,11 @@ export default function CountryPricing() {
     e.preventDefault();
     setMsg(""); setError("");
     if (!form.country) return setError(t("Please choose the country"));
-    if (!/^[A-Za-z]{2,10}$/.test(form.currency.trim())) return setError(t("Currency must be a code like INR, CNY or USD"));
     if (!(parseFloat(form.ft_test_rate) > 0) || !(parseFloat(form.retest_rate) > 0)) return setError(t("Both rates must be more than 0"));
     setSaving(true);
     try {
       await axios.put("/api/country-pricing", {
-        country: form.country, currency: form.currency.trim().toUpperCase(),
-        currency_symbol: form.currency_symbol.trim() || null,
+        country: form.country, currency: USD.code,
         ft_test_rate: parseFloat(form.ft_test_rate), retest_rate: parseFloat(form.retest_rate),
       }, authHeaders());
       setMsg(t("Pricing saved for {c}", { c: form.country }));
@@ -85,10 +90,9 @@ export default function CountryPricing() {
     }
   };
 
-  const money = (r, v) => `${r.currency_symbol || ""}${Number(v).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${r.currency}`;
   const input = "w-full px-3 py-2 rounded-lg border border-gray-300 bg-gray-50 text-sm focus:border-blue-500 focus:outline-none";
   const shown = rows.filter((r) => !search.trim() || r.country.toLowerCase().includes(search.trim().toLowerCase()));
-  const sym = form.currency_symbol || form.currency;
+  const old = rows.filter((r) => !isUsd(r.currency));
 
   return (
     <div className="max-w-5xl mx-auto space-y-5">
@@ -99,6 +103,11 @@ export default function CountryPricing() {
         </p>
       </div>
 
+      {old.length > 0 && (
+        <div className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-4 py-2">
+          {t("All prices are now in US dollars. Please press Edit and enter these in USD:")} {old.map((r) => r.country).join(", ")}
+        </div>
+      )}
       {msg && <div className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-4 py-2">{msg}</div>}
       {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-4 py-2">{error}</div>}
 
@@ -113,24 +122,16 @@ export default function CountryPricing() {
               <CountryPicker key={pickerKey} value={form.country} onChange={pickCountry} placeholder={t("Select Country")} />
             )}
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block">
-              <span className="block text-xs font-medium text-gray-600 mb-1">{t("Currency code")} <span className="text-red-500">*</span></span>
-              <input className={input} value={form.currency} maxLength={10} placeholder="INR"
-                onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })} />
-            </label>
-            <label className="block">
-              <span className="block text-xs font-medium text-gray-600 mb-1">{t("Symbol")}</span>
-              <input className={input} value={form.currency_symbol} maxLength={10} placeholder="₹"
-                onChange={(e) => setForm({ ...form, currency_symbol: e.target.value })} />
-            </label>
+          <div>
+            <span className="block text-xs font-medium text-gray-600 mb-1">{t("Currency")}</span>
+            <div className={`${input} bg-gray-100`}>{t("US dollar (USD, $)")}</div>
           </div>
           {[["ft_test_rate", "Field test rate / day"], ["retest_rate", "Retest rate / day"]].map(([k, label]) => (
             <label key={k} className="block">
               <span className="block text-xs font-medium text-gray-600 mb-1">{t(label)} <span className="text-red-500">*</span></span>
               <div className="flex items-stretch">
                 <span className="px-3 flex items-center rounded-l-lg border border-r-0 border-gray-300 bg-gray-100 text-sm font-semibold text-gray-700 min-w-[44px] justify-center">
-                  {sym || "¤"}
+                  {USD.symbol}
                 </span>
                 <input type="number" min="0" step="any" className={`${input} rounded-l-none`} value={form[k]}
                   onChange={(e) => setForm({ ...form, [k]: e.target.value })} />
@@ -174,7 +175,10 @@ export default function CountryPricing() {
               {shown.map((r) => (
                 <tr key={r.id} className="hover:bg-gray-50">
                   <td className="px-5 py-3 font-medium text-gray-900">{r.country}</td>
-                  <td className="px-5 py-3 text-gray-600">{r.currency_symbol ? `${r.currency_symbol} · ` : ""}{r.currency}</td>
+                  <td className="px-5 py-3 text-gray-600">
+                    {isUsd(r.currency) ? USD.code
+                      : <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs whitespace-nowrap">{r.currency} · {t("enter in USD")}</span>}
+                  </td>
                   <td className="px-5 py-3 text-right">{money(r, r.ft_test_rate)}</td>
                   <td className="px-5 py-3 text-right">{money(r, r.retest_rate)}</td>
                   <td className="px-5 py-3 text-right whitespace-nowrap">

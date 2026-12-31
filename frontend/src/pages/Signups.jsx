@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import axios from "axios";
 import { useT } from "../i18n";
 import { authHeaders, errorText } from "../utils/auth";
+import { USD, isUsd } from "../utils/money";
 import AuthImage from "../components/AuthImage";
 
 /** Super Admin: approve or reject new customers and engineers. */
@@ -67,7 +68,7 @@ export default function Signups() {
   useEffect(() => {
     axios.get("/api/country-pricing", authHeaders()).then((r) => setPrices(r.data)).catch(() => setPrices([]));
   }, []);
-  const priceFor = (e) => prices.find((p) => p.country.toLowerCase() === (e.country || "").trim().toLowerCase());
+  const priceFor = (e) => prices.find((p) => isUsd(p.currency) && p.country.toLowerCase() === (e.country || "").trim().toLowerCase());
   const ef = (id) => {
     if (form[id]) return form[id];
     const e = data.engineers.find((x) => x.id === id);
@@ -172,12 +173,12 @@ export default function Signups() {
                     <option value="">{t("Choose member")}</option>
                     {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                   </select>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {[["ft", "FT rate / day"], ["re", "Retest rate / day"]].map(([k, ph]) => (
                       <div key={k} className="flex items-stretch">
                         <span className="px-2 flex items-center rounded-l-md border border-r-0 border-gray-300 bg-gray-100 text-xs font-semibold text-gray-700"
-                          title={priceFor(e)?.currency || ""}>
-                          {priceFor(e)?.currency_symbol || priceFor(e)?.currency || "¤"}
+                          title={USD.code}>
+                          {USD.symbol}
                         </span>
                         <input className={`${input} rounded-l-none`} type="number" min="0" placeholder={t(ph)}
                           value={ef(e.id)[k]} onChange={(ev) => setEf(e.id, k, ev.target.value)} />
@@ -186,7 +187,7 @@ export default function Signups() {
                   </div>
                   {priceFor(e) && (
                     <p className="text-[11px] text-blue-700">
-                      {t("Filled in from the pricing for {c} ({cur}). You can change them.", { c: priceFor(e).country, cur: priceFor(e).currency })}
+                      {t("Filled in from the pricing for {c} ({cur}). You can change them.", { c: priceFor(e).country, cur: USD.code })}
                     </p>
                   )}
                   <div className="flex gap-2 justify-end">
@@ -195,8 +196,7 @@ export default function Signups() {
                         manager_id: Number(ef(e.id).manager_id),
                         ft_test_rate_per_day: Number(ef(e.id).ft),
                         retest_rate_per_day: Number(ef(e.id).re),
-                        rate_currency: priceFor(e)?.currency || null,
-                        rate_currency_symbol: priceFor(e)?.currency_symbol || null,
+                        rate_currency: USD.code,
                       })}
                       disabled={!ef(e.id).manager_id || !ef(e.id).ft || !ef(e.id).re}
                       className="px-3 py-1.5 rounded-lg bg-emerald-600 disabled:bg-emerald-300 text-white text-xs font-semibold">{t("Approve")}</button>

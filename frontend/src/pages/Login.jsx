@@ -247,7 +247,7 @@ const Login = ({ setAuth, setRole }) => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center relative overflow-hidden">
+    <div className="app-min-height flex items-center justify-center relative overflow-hidden px-4 py-16">
 
       {/* 🔥 FAST MOVING GRADIENT (VISIBLE) */}
       <div className="absolute inset-0 animate-gradient bg-[linear-gradient(120deg,#dbeafe,#bfdbfe,#c7d2fe,#e0f2fe,#dbeafe)] bg-[length:500%_500%]" />
@@ -310,7 +310,7 @@ const Login = ({ setAuth, setRole }) => {
 
       {/* 💳 CARD */}
    <div className="absolute top-4 right-4 z-20"><LanguageSwitcher /></div>
-   <div className="relative z-10 w-full max-w-[320px] bg-white/85 backdrop-blur-xl border border-gray-200 rounded-xl shadow-xl px-6 py-6 pt-20">
+   <div className="relative z-10 w-full max-w-[20rem] bg-white/85 backdrop-blur-xl border border-gray-200 rounded-xl shadow-xl px-6 py-6 pt-20">
       <div className="flex flex-col items-center mb-5 pt-1">
          <img
   src="/logo.png"
@@ -376,6 +376,10 @@ const Login = ({ setAuth, setRole }) => {
           >
             {loading ? t("Signing...") : t("Login")}
           </button>
+          <div className="flex justify-between text-xs">
+            <Link to="/forgot?for=username" className="py-1 text-blue-600 hover:underline">{t("Forgot username?")}</Link>
+            <Link to="/forgot" className="py-1 text-blue-600 hover:underline">{t("Forgot password?")}</Link>
+          </div>
         </form>
 
         <div className="mt-5 pt-4 border-t border-gray-200 text-center space-y-2">

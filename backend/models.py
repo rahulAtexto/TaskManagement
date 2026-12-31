@@ -92,8 +92,8 @@ class User(Base):
 
     ft_test_rate_per_day = Column(Float, nullable=True)
     retest_rate_per_day = Column(Float, nullable=True)
-    rate_currency = Column(String(10), nullable=True)          # e.g. INR, CNY (from country pricing)
-    rate_currency_symbol = Column(String(10), nullable=True)   # e.g. ₹, ¥
+    rate_currency = Column(String(10), nullable=True)          # USD (older rates: INR, CNY ...)
+    rate_currency_symbol = Column(String(10), nullable=True)   # $
 
     is_active = Column(Boolean, default=True)
 
@@ -295,7 +295,7 @@ class TaskAssignment(Base):
     rework_subtask_ids = Column(String(500), nullable=True)  # comma separated subtask ids to redo
     # Two-level approval of the engineer's "I have completed":
     # stage 1 Tionix member, stage 2 Super Admin. Completed only after both.
-    # currency of test_rate: the engineer's currency when the task was assigned
+    # currency of test_rate: USD (tasks from before USD keep their old one)
     rate_currency = Column(String(10), nullable=True)
     rate_currency_symbol = Column(String(10), nullable=True)
     member_review = Column(String(20), nullable=True)      # pending | approved | rejected
@@ -476,6 +476,19 @@ class DeviceReturn(Base):
     dispatched_at = Column(DateTime, nullable=True)
     dispatch_tracking = Column(String(120), nullable=True)
     dispatch_note = Column(Text, nullable=True)
+
+
+class PasswordResetCode(Base):
+    """A code emailed to someone who forgot their password or login ID (password_routes.py)."""
+    __tablename__ = "password_reset_codes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    email = Column(String(254), nullable=False, index=True)      # lower case
+    code_hash = Column(String(64), nullable=False)               # never the code itself
+    attempts = Column(Integer, nullable=False, default=0)        # wrong tries
+    created_at = Column(DateTime, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    used_at = Column(DateTime, nullable=True)
 
 
 class CountryPricing(Base):

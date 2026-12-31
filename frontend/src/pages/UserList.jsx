@@ -328,15 +328,14 @@
 import { useEffect, useState } from "react";
 import axios from "axios";
 import { usePopup } from "../utils/PopupContext";
-import COUNTRIES from "../data/countries";
+import { USD, isUsd, money } from "../utils/money";
 
-// every currency used by a country, once
-const CURRENCIES = Object.values(
-  COUNTRIES.reduce((acc, c) => {
-    if (c.currency && !acc[c.currency]) acc[c.currency] = { code: c.currency, symbol: c.symbol || c.currency };
-    return acc;
-  }, {})
-).sort((a, b) => a.code.localeCompare(b.code));
+// currency of an engineer's saved rates; rates saved without one are from the rupee days
+const rateRow = (u) => (u.rate_currency
+  ? { currency: u.rate_currency, currency_symbol: u.rate_currency_symbol }
+  : { currency: "INR", currency_symbol: "₹" });
+const hasOldRates = (u) => u.user_type === "engineer" && !isUsd(rateRow(u).currency)
+  && !!(u.ft_test_rate_per_day || u.retest_rate_per_day);
 
 function UserList() {
   const [users, setUsers] = useState([]);
@@ -432,10 +431,11 @@ function UserList() {
       email: item.email || "",
       mobile_number: item.mobile_number || "",
       user_type: item.user_type || "user",
-      ft_test_rate_per_day: item.ft_test_rate_per_day || "",
-      rate_symbol: item.rate_currency_symbol || item.rate_currency || "",
-      rate_currency: item.rate_currency || "",
-      retest_rate_per_day: item.retest_rate_per_day || "",
+      // rates in an old currency must be typed again in USD
+      old_rates: hasOldRates(item)
+        ? `${money(rateRow(item), item.ft_test_rate_per_day)} / ${money(rateRow(item), item.retest_rate_per_day)}` : "",
+      ft_test_rate_per_day: hasOldRates(item) ? "" : item.ft_test_rate_per_day || "",
+      retest_rate_per_day: hasOldRates(item) ? "" : item.retest_rate_per_day || "",
       is_active: item.is_active ?? true,
       manager_id: item.manager_id ? String(item.manager_id) : "",
     });
@@ -458,11 +458,7 @@ function UserList() {
           : null,
         is_active: form.is_active,
       };
-      if (form.user_type === "engineer" && form.rate_currency) {
-        // changing it also relabels this engineer's tasks and reports
-        payload.rate_currency = form.rate_currency;
-        payload.rate_currency_symbol = form.rate_symbol || form.rate_currency;
-      }
+      if (payload.ft_test_rate_per_day || payload.retest_rate_per_day) payload.rate_currency = USD.code;
       if (isSuper && form.user_type === "engineer" && form.manager_id) {
         payload.manager_id = Number(form.manager_id);
       }
@@ -485,9 +481,9 @@ function UserList() {
   };
 
   return (
-    <div className="min-h-screen p-6 relative z-10">
+    <div className="min-h-full p-1 sm:p-4 lg:p-6 relative z-10">
       <div className="max-w-7xl mx-auto space-y-6">
-        <div className="bg-gradient-to-r from-blue-600 to-blue-400 text-white rounded-2xl p-6 shadow">
+        <div className="bg-gradient-to-r from-blue-600 to-blue-400 text-white rounded-2xl p-4 sm:p-6 shadow">
           <h2 className="text-2xl font-semibold">User List</h2>
           <p className="text-sm opacity-90 mt-1">Manage users and their details</p>
         </div>
@@ -549,8 +545,11 @@ function UserList() {
                       </span>
                     </td>
 
-                    <td className="px-5 py-3 whitespace-nowrap">{u.rate_currency_symbol || u.rate_currency || "₹"} {u.ft_test_rate_per_day || 0}</td>
-                    <td className="px-5 py-3 whitespace-nowrap">{u.rate_currency_symbol || u.rate_currency || "₹"} {u.retest_rate_per_day || 0}</td>
+                    <td className="px-5 py-3 whitespace-nowrap">{u.user_type === "engineer" ? money(rateRow(u), u.ft_test_rate_per_day) : "-"}</td>
+                    <td className="px-5 py-3 whitespace-nowrap">
+                      {u.user_type === "engineer" ? money(rateRow(u), u.retest_rate_per_day) : "-"}
+                      {hasOldRates(u) && <span className="ml-2 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs">enter in USD</span>}
+                    </td>
 
                     <td className="px-5 py-3">
                       <span
@@ -571,8 +570,8 @@ function UserList() {
 
       {/* Edit Modal */}
       {editingId && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-4">
+        <div className="fixed inset-0 p-4 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
             <h2 className="text-xl font-semibold">Edit User</h2>
 
             <input
@@ -610,25 +609,14 @@ function UserList() {
 
             {form.user_type === "engineer" && (
               <>
-                <label className="block text-xs text-gray-500">
-                  Currency (rates, reports and amounts use it)
-                  <select
-                    value={form.rate_currency}
-                    onChange={(e) => {
-                      const c = CURRENCIES.find((x) => x.code === e.target.value);
-                      setForm({ ...form, rate_currency: e.target.value, rate_symbol: c ? c.symbol : "" });
-                    }}
-                    className="mt-1 w-full bg-gray-50 border px-3 py-2 rounded-lg text-sm text-gray-900"
-                  >
-                    <option value="">Not set (₹)</option>
-                    {CURRENCIES.map((c) => (
-                      <option key={c.code} value={c.code}>{c.code} {c.symbol}</option>
-                    ))}
-                  </select>
-                </label>
+                {form.old_rates && (
+                  <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                    Rates are now in USD. Old rates: {form.old_rates}. Enter both rates in USD; until then this engineer cannot get new tasks.
+                  </p>
+                )}
                 <div className="flex items-stretch">
                   <span className="px-3 flex items-center justify-center min-w-[48px] rounded-l-lg border border-r-0 bg-gray-100 text-sm font-semibold text-gray-700">
-                    {form.rate_symbol || "₹"}
+                    {USD.symbol}
                   </span>
                   <input
                     type="number"
@@ -640,7 +628,7 @@ function UserList() {
                 </div>
                 <div className="flex items-stretch">
                   <span className="px-3 flex items-center justify-center min-w-[48px] rounded-l-lg border border-r-0 bg-gray-100 text-sm font-semibold text-gray-700">
-                    {form.rate_symbol || "₹"}
+                    {USD.symbol}
                   </span>
                   <input
                     type="number"

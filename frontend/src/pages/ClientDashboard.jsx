@@ -285,7 +285,7 @@ function ClientDashboard() {
   };
 
   return (
-    <div className="min-h-screen p-6 relative z-10 space-y-6">
+    <div className="min-h-full p-1 sm:p-4 lg:p-6 relative z-10 space-y-6">
       <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
         <TopBar />
       </div>
@@ -322,12 +322,12 @@ function ClientDashboard() {
             </div>
           </div>
  {/* Time Period Toggle */}
-<div className="flex justify-end mt-4 mb-6">          <div className="inline-flex bg-gray-100 rounded-xl border border-gray-200 p-1 shadow-sm space">
+<div className="flex justify-end mt-4 mb-6">          <div className="inline-flex flex-wrap max-w-full bg-gray-100 rounded-xl border border-gray-200 p-1 shadow-sm space">
             {["daily", "weekly", "monthly", "yearly", "all"].map((period) => (
               <button
                 key={period}
                 onClick={() => setTimePeriod(period)}
-                className={`px-5 py-2.5 text-sm font-medium rounded-[10px] transition-all ${
+                className={`px-3 sm:px-5 py-2.5 text-sm font-medium rounded-[10px] transition-all ${
                   timePeriod === period
                     ? "bg-indigo-600 text-white shadow-sm"
                     : "text-gray-600 hover:bg-white hover:shadow-sm"

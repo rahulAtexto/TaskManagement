@@ -3,7 +3,7 @@ import COUNTRIES from "../data/countries";
 
 /**
  * Searchable list of every country (bundled, no download needed).
- * onChange gets { name, iso2, currency, currency_symbol } or null.
+ * onChange gets { name, iso2 } or null.
  */
 export default function CountryPicker({ value, onChange, placeholder = "Select Country", disabled = false }) {
   const [open, setOpen] = useState(false);
@@ -20,14 +20,13 @@ export default function CountryPicker({ value, onChange, placeholder = "Select C
   const list = useMemo(() => {
     const s = q.trim().toLowerCase();
     if (!s) return COUNTRIES;
-    return COUNTRIES.filter((c) =>
-      c.name.toLowerCase().includes(s) || c.iso2.toLowerCase() === s || c.currency.toLowerCase() === s);
+    return COUNTRIES.filter((c) => c.name.toLowerCase().includes(s) || c.iso2.toLowerCase() === s);
   }, [q]);
 
   const pick = (c) => {
     setOpen(false);
     setQ("");
-    onChange(c ? { name: c.name, iso2: c.iso2, currency: c.currency, currency_symbol: c.symbol } : null);
+    onChange(c ? { name: c.name, iso2: c.iso2 } : null);
   };
 
   return (
@@ -55,7 +54,6 @@ export default function CountryPicker({ value, onChange, placeholder = "Select C
                   className={`w-full text-left px-3 py-1.5 text-sm hover:bg-blue-50 flex items-center gap-2 ${selected?.name === c.name ? "bg-blue-50 font-semibold" : ""}`}>
                   <span>{c.emoji}</span>
                   <span className="flex-1">{c.name}</span>
-                  <span className="text-xs text-gray-400">{c.currency}</span>
                 </button>
               </li>
             ))}

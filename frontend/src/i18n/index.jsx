@@ -74,7 +74,7 @@ export function LanguageSwitcher({ className = "", dark = false }) {
   const { lang, setLang } = useI18n();
   return (
     <div
-      className={`inline-flex rounded-lg border text-xs font-medium overflow-hidden ${
+      className={`inline-flex shrink-0 whitespace-nowrap rounded-lg border text-xs font-medium overflow-hidden ${
         dark ? "border-white/30" : "border-gray-300"
       } ${className}`}
       role="group"

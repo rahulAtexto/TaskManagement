@@ -149,10 +149,10 @@ function DepartmentList() {
   };
 
   return (
-    <div className="bg-gray-200 min-h-screen p-6">
+    <div className="bg-gray-200 min-h-full p-1 sm:p-4 lg:p-6">
       <div className="max-w-7xl mx-auto space-y-6">
 
-        <div className="bg-gradient-to-r from-blue-600 to-blue-400 text-white rounded-2xl p-6 shadow">
+        <div className="bg-gradient-to-r from-blue-600 to-blue-400 text-white rounded-2xl p-4 sm:p-6 shadow">
           <h2 className="text-2xl font-semibold">Department List</h2>
           <p className="text-sm opacity-90 mt-1">
             Manage departments and their details
@@ -228,8 +228,8 @@ function DepartmentList() {
 
       {/* MODAL UNCHANGED */}
       {editingDepartmentId && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-4">
+        <div className="fixed inset-0 p-4 bg-black/40 backdrop-blur-sm flex items-center justify-center">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md max-h-[90vh] overflow-y-auto p-6 space-y-4">
 
             <h2 className="text-xl font-semibold">Edit Department</h2>
 

@@ -62,10 +62,10 @@ function TaskManageList() {
   }, [token, reload]);
 
   return (
-<div className="min-h-screen p-6 relative z-10">
+<div className="min-h-full p-1 sm:p-4 lg:p-6 relative z-10">
       <div className="max-w-7xl mx-auto space-y-6">
         {/* Header - Exact same style as UserList */}
-        <div className="bg-gradient-to-r from-blue-600 to-blue-400 text-white rounded-2xl p-6 shadow flex items-center justify-between">
+        <div className="bg-gradient-to-r from-blue-600 to-blue-400 text-white rounded-2xl p-4 sm:p-6 shadow flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="text-2xl font-semibold">Task Management</h2>
             <p className="text-sm opacity-90 mt-1">
@@ -74,10 +74,10 @@ function TaskManageList() {
           </div>
 
           {/* Toggle on the right side - Premium look */}
-          <div className="inline-flex bg-white/20 backdrop-blur-md rounded-2xl p-1 border border-white/30">
+          <div className="inline-flex flex-wrap max-w-full bg-white/20 backdrop-blur-md rounded-2xl p-1 border border-white/30">
             <button
               onClick={() => setActiveTab("not-started")}
-              className={`px-6 py-3 rounded-xl font-medium text-sm transition-all ${
+              className={`px-3 sm:px-6 py-3 rounded-xl font-medium text-sm transition-all ${
                 activeTab === "not-started" ? "bg-white text-blue-700 shadow" : "text-white hover:bg-white/30"
               }`}
             >
@@ -85,7 +85,7 @@ function TaskManageList() {
             </button>
             <button
               onClick={() => setActiveTab("in-progress")}
-              className={`px-6 py-3 rounded-xl font-medium text-sm transition-all ${
+              className={`px-3 sm:px-6 py-3 rounded-xl font-medium text-sm transition-all ${
                 activeTab === "in-progress" ? "bg-white text-blue-700 shadow" : "text-white hover:bg-white/30"
               }`}
             >
@@ -93,7 +93,7 @@ function TaskManageList() {
             </button>
             <button
               onClick={() => setActiveTab("completed")}
-              className={`px-6 py-3 rounded-xl font-medium text-sm transition-all ${
+              className={`px-3 sm:px-6 py-3 rounded-xl font-medium text-sm transition-all ${
                 activeTab === "completed" ? "bg-white text-blue-700 shadow" : "text-white hover:bg-white/30"
               }`}
             >

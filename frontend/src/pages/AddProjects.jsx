@@ -1398,9 +1398,9 @@ navigate(isAdmin ? "/project-inbox" : "/project-list");
   };
 
   return (
-    <div className="min-h-screen p-6 relative z-10 bg-transparent">
+    <div className="min-h-full p-1 sm:p-4 lg:p-6 relative z-10 bg-transparent">
       <div className="max-w-5xl mx-auto space-y-6">
-        <div className="bg-gradient-to-r from-blue-600 to-blue-400 text-white rounded-2xl p-6 shadow">
+        <div className="bg-gradient-to-r from-blue-600 to-blue-400 text-white rounded-2xl p-4 sm:p-6 shadow">
           <h2 className="text-2xl font-semibold">{isEdit ? `Edit Project: ${originalTitle.current}` : "Create New Project"}</h2>
           <p className="text-sm text-blue-50 mt-1">Fields marked with * are required.</p>
         </div>

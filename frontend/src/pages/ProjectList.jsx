@@ -1133,12 +1133,12 @@ function ProjectList() {
   };
 
   return (
-    <div className="min-h-screen p-6 relative z-10 space-y-6">
+    <div className="min-h-full p-1 sm:p-4 lg:p-6 relative z-10 space-y-6">
       <div className="max-w-7xl mx-auto space-y-6">
 
         {/* HEADER */}
-        <div className="bg-gradient-to-r from-blue-600 to-blue-400 text-white rounded-2xl p-6 shadow">
-          <div className="flex justify-between items-center">
+        <div className="bg-gradient-to-r from-blue-600 to-blue-400 text-white rounded-2xl p-4 sm:p-6 shadow">
+          <div className="flex flex-wrap gap-3 justify-between items-center">
             <div>
               <h2 className="text-2xl font-semibold">Project Reports and Lists</h2>
               <p className="text-sm opacity-90 mt-1">
@@ -1162,7 +1162,7 @@ function ProjectList() {
         {/* PROJECT LIST */}
         {!selectedProject && (
           <div className="bg-white rounded-2xl shadow overflow-hidden">
-            <div className="px-6 py-5 border-b bg-blue-50 flex justify-between items-center">
+            <div className="px-6 py-5 border-b bg-blue-50 flex flex-wrap gap-3 justify-between items-center">
               <div>
                 <h3 className="text-xl font-semibold text-gray-800">All Projects</h3>
                 <p className="text-sm text-gray-500 mt-1">
@@ -1300,7 +1300,7 @@ function ProjectList() {
               <div className="p-20 text-center">Loading Report...</div>
             ) : report ? (
               <>
-                <div className="flex justify-between items-center mb-6">
+                <div className="flex flex-wrap gap-3 justify-between items-center mb-6">
                   <h3 className="text-xl font-semibold text-gray-800">
                     Project Report: {report.project_id}
                   </h3>
@@ -1312,7 +1312,7 @@ function ProjectList() {
                   </button>
                 </div>
 
-                <div className="grid grid-cols-2 md:grid-cols-3 gap-x-10 gap-y-5 mb-6">
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-x-4 sm:gap-x-10 gap-y-5 mb-6">
                   <div>
                     <p className="text-sm text-gray-500">Project Title</p>
                     <p className="font-medium">{report.project_name || "—"}</p>

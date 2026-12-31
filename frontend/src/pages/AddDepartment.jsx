@@ -115,11 +115,11 @@ function AddDepartment() {
   };
 
   return (
-    <div className="bg-gray-200 min-h-screen p-6">
+    <div className="bg-gray-200 min-h-full p-1 sm:p-4 lg:p-6">
       <div className="max-w-4xl mx-auto space-y-6">
 
         {/* HEADER */}
-        <div className="bg-gradient-to-r from-blue-600 to-blue-400 text-white rounded-2xl p-6 shadow">
+        <div className="bg-gradient-to-r from-blue-600 to-blue-400 text-white rounded-2xl p-4 sm:p-6 shadow">
           <h2 className="text-2xl font-semibold">Add Department</h2>
           <p className="text-sm opacity-90 mt-1">
             Fill required details to create a new department

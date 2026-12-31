@@ -318,6 +318,7 @@ def create_user(
     db: Session = Depends(get_db),
     _current: models.User = Depends(require_permission("user_add"))
 ):
+    tl.only_usd(user.rate_currency)
     check_user_id_username_conflict(db, user.user_id)
 
     if user.email and db.query(models.User).filter(models.User.email == user.email).first():
@@ -357,8 +358,8 @@ def create_user(
         status=access.ACTIVE,
         country=user.country,
         city=user.city,
-        rate_currency=(user.rate_currency or "").strip().upper()[:10] or None if user_type == ENGINEER else None,
-        rate_currency_symbol=(user.rate_currency_symbol or "").strip()[:10] or None if user_type == ENGINEER else None,
+        rate_currency=tl.USD[0] if user_type == ENGINEER else None,
+        rate_currency_symbol=tl.USD[1] if user_type == ENGINEER else None,
     )
     db.add(new_user)
     db.commit()
@@ -414,6 +415,23 @@ def update_user(
         ut = changes["user_type"].value if hasattr(changes["user_type"], "value") else str(changes["user_type"])
         changes["user_type"] = {"user": MEMBER, "admin": SUPERADMIN}.get(ut, ut)
 
+    # Rates are in USD. Rates still in an old currency change only when both are
+    # entered again as USD, so 2000 rupees never become 2000 dollars.
+    new_currency = changes.pop("rate_currency", None)
+    changes.pop("rate_currency_symbol", None)
+    if (changes.get("user_type") or role_of(db_user)) == ENGINEER:
+        tl.only_usd(new_currency)
+        for f in ("ft_test_rate_per_day", "retest_rate_per_day"):
+            if changes.get(f) is None:
+                changes.pop(f, None)
+        sent = [f for f in ("ft_test_rate_per_day", "retest_rate_per_day") if f in changes]
+        if sent:
+            had_rates = db_user.ft_test_rate_per_day or db_user.retest_rate_per_day
+            old = (tl.engineer_currency(db, db_user) or tl.LEGACY_CURRENCY)[0]
+            if had_rates and old != tl.USD[0] and (len(sent) < 2 or not new_currency):
+                raise HTTPException(400, f"These rates are still in {old}. Please enter both rates in USD.")
+            tl.set_usd(db, db_user)
+
     for field, value in changes.items():
         if field == "permissions":
             db.query(models.UserPermission).filter(
@@ -423,13 +441,6 @@ def update_user(
                 db.add(models.UserPermission(user_id=db_user.id, permission_code=perm))
         else:
             setattr(db_user, field, value)
-
-    # the engineer's currency changed: their tasks' rates are in it too
-    if "rate_currency" in changes and changes.get("rate_currency"):
-        db_user.rate_currency = str(changes["rate_currency"]).strip().upper()[:10]
-        db.query(models.TaskAssignment).filter(models.TaskAssignment.engineer_id == db_user.id).update(
-            {"rate_currency": db_user.rate_currency, "rate_currency_symbol": db_user.rate_currency_symbol},
-            synchronize_session=False)
 
     db_user.edited = True
     db_user.edit_count = (db_user.edit_count or 0) + 1
@@ -1081,6 +1092,7 @@ async def assign_task(
 
         if not engineer:
             raise HTTPException(status_code=400, detail="Invalid or inactive engineer")
+        tl.ensure_usd_rates(db, engineer)
 
         if role_of(current_user) == SUPERADMIN:
             if member_id:
@@ -1153,9 +1165,8 @@ async def assign_task(
             engineer_id=engineer_id,
             engineer_name=engineer_name or engineer.name,
             test_rate=test_rate,
-            # the rate is in the engineer's currency
-            rate_currency=(tl.engineer_currency(db, engineer) or (None, None))[0],
-            rate_currency_symbol=(tl.engineer_currency(db, engineer) or (None, None))[1],
+            rate_currency=tl.USD[0],
+            rate_currency_symbol=tl.USD[1],
             return_mode=return_mode,
             return_address=return_address,
             return_contact=return_contact,
@@ -3378,7 +3389,7 @@ def get_task_report(
         total_amount = tl.amount(total_hours, rate_per_day)
 
         return {
-            **tl.currency_fields(task),          # amounts are in the engineer's currency
+            **tl.currency_fields(task),          # USD (tasks from before USD: their old currency)
             "task_id": task.id,
             "project_id": task.project_id,
             "project_name": task.project_id,   # the project title
